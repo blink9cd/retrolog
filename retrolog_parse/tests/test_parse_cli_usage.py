@@ -104,7 +104,13 @@ class ArgumentTest(ParseCliCase):
         self.assertIn("--path must be an existing directory", stderr.getvalue())
 
     def test_bad_numbers_exit_2(self) -> None:
-        for option, value in (("--max-bytes", "0"), ("--timeout", "0")):
+        for option, value in (
+            ("--max-bytes", "0"),
+            ("--timeout", "0"),
+            ("--timeout", "nan"),
+            ("--timeout", "inf"),
+            ("--timeout", "3601"),
+        ):
             with contextlib.redirect_stderr(io.StringIO()):
                 with self.assertRaises(SystemExit) as caught:
                     retrolog_parse.main(
@@ -112,6 +118,11 @@ class ArgumentTest(ParseCliCase):
                          "--out", str(self.out), option, value]
                     )  # fmt: skip
             self.assertEqual(caught.exception.code, EXIT_USAGE, option)
+        parsed = retrolog_parse.build_parser().parse_args(
+            ["--path", str(self.tree), "--rules", str(self.rules),
+             "--out", str(self.out), "--timeout", "10"]
+        )  # fmt: skip
+        self.assertEqual(parsed.timeout, 10.0)
 
     def test_help_shows_defaults_and_prerequisites(self) -> None:
         with contextlib.redirect_stdout(io.StringIO()) as stdout:

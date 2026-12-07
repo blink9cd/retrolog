@@ -40,7 +40,7 @@ def fake_libproc(
     An unknown pid reads as libproc reads a dead one: rusage -1 with ``ESRCH``, no children,
     and no BSD info (``ESRCH``); a group with no members lists none. A pid in *denied* (and a
     group id in it, for ``proc_listpids``) reads as a sandbox denies it: every call fails or
-    lists nothing, with ``EPERM``, the shape that once read as "gone".
+    lists nothing, with ``EPERM``, the shape a reader must never take for "gone".
     """
     group_of = dict(groups or {})
     lib = FakeLibproc(errno=0)

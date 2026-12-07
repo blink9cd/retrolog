@@ -84,6 +84,11 @@ _MIN_TESTS_BY_FILE: dict[str, int] = {
     "test_export_goodreads_account.py": 35,
     # A book's fate on the account, the holds a held book passes on, and its key.
     "test_export_goodreads_match.py": 23,
+    # The match keys: joined titles' spaceless twins, inverted and dated author
+    # names, and every coauthor; and a fuzz of each key function.
+    "test_export_goodreads_keys.py": 21,
+    # Those keys on the read, shelved, and hold paths, with the split rule unchanged.
+    "test_export_goodreads_joined.py": 14,
     # Goodreads rows and config: one book as one import row, the reread
     # merge, the [goodreads] table, and the undated-row check.
     "test_export_goodreads.py": 34,

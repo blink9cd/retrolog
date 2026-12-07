@@ -34,7 +34,7 @@ _MIN_TESTS_BY_FILE: dict[str, int] = {
     "test_docx.py": 29,
     "test_docx_damage.py": 23,
     "test_docx_hostile.py": 7,
-    "test_convert.py": 24,
+    "test_convert.py": 27,
     "test_guard.py": 43,
     "test_report.py": 23,
     "test_report_build.py": 13,

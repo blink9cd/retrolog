@@ -8,7 +8,6 @@ refuses ``memory_limit=`` before spawning, which ``RefusalTests`` pins on every 
 
 from __future__ import annotations
 
-import os
 import subprocess
 import sys
 import tempfile
@@ -20,10 +19,12 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "live_pid_guard"))
 
 import bounded_run
 import boundedrun_memory
 import boundedrun_stream
+import live_pid_guard
 
 _MIB = 1024 * 1024
 
@@ -50,14 +51,7 @@ def _python(code: str) -> list[str]:
 
 def _gone(pid: int) -> bool:
     """Poll up to ten seconds for *pid* to be reaped or gone; whether it went."""
-    deadline = time.monotonic() + 10.0
-    while time.monotonic() < deadline:
-        try:
-            os.kill(pid, 0)
-        except ProcessLookupError:
-            return True
-        time.sleep(0.05)
-    return False
+    return live_pid_guard.gone_within(pid, 10.0)
 
 
 def _kill_and_reap(stream: bounded_run.BoundedStream) -> int:
@@ -185,12 +179,18 @@ class TimeoutTests(unittest.TestCase):
         self._assert_times_out(_python(f"import time; time.sleep({_SLEEP})"))
 
     def test_a_grandchild_holding_stdout_is_killed_too(self) -> None:
-        # The shell exits at once; only the sleep, in its group, holds the pipe open. It
-        # records its pid, so the probe is that the sleep died, not only the shell.
+        # The child spawns a sleeping grandchild that inherits stdout and exits at once;
+        # only the grandchild holds the pipe open. It records its pid, so the probe is
+        # that the grandchild died, not only the child.
         with tempfile.TemporaryDirectory() as tmp:
             pid_file = Path(tmp) / "sleep.pid"
-            script = f'sleep {_SLEEP} & echo $! > "{pid_file}"; exit 0'
-            self._assert_times_out(["/bin/sh", "-c", script])
+            code = (
+                "import pathlib, subprocess, sys; "
+                "p = subprocess.Popen("
+                f"[sys.executable, '-c', 'import time; time.sleep({_SLEEP})']); "
+                f"pathlib.Path({str(pid_file)!r}).write_text(str(p.pid), encoding='utf-8')"
+            )
+            self._assert_times_out(_python(code))
             self.assertTrue(_gone(int(pid_file.read_text(encoding="utf-8"))))
 
     def test_a_child_that_closed_stdout_is_still_held_to_the_deadline(self) -> None:

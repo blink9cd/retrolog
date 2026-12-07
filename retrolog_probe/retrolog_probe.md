@@ -20,11 +20,11 @@ your own decision.** The same statement is in its `--help`.
 What it does, so the decision is an informed one:
 
 - It runs only when you start it. Nothing schedules it, and no other tool calls it.
-- It sends only the ids: one HEAD request for `https://letterboxd.com/tmdb/<id>/` per
-  distinct id, setting only a `User-Agent: retrolog-probe/1.0` header (Python's HTTP
-  library adds only `Host`, `Connection: close`, and `Accept-Encoding: identity`). No
-  cookie, no account, no login, and no referrer is sent, and no answer is kept but the
-  verdict.
+- It sends only the ids: one GET request for `https://letterboxd.com/tmdb/<id>/` per
+  distinct id, following no redirect and reading no page (the redirect is the answer),
+  setting only a `User-Agent: retrolog-probe/1.0` header (Python's HTTP library adds
+  only `Host`, `Connection: close`, and `Accept-Encoding: identity`). No cookie, no
+  account, no login, and no referrer is sent, and no answer is kept but the verdict.
 - It sends one request at a time, at least `--interval` seconds apart (two by default,
   never less than one), and asks about one control film before the others.
 - A 429 ("too many requests") is never read as missing. The tool waits and asks about

@@ -60,7 +60,7 @@ sections = ["work", "home"]
 # An entry still in progress, such as "Long Book - 120/300". It must define a group
 # named "title", the part kept as the entry's title. A progress note is dropped when a
 # later entry of the same medium and title is rated, and listed either way.
-progress = '^(?P<title>.*?)\s*-\s*\d+/\d+$'
+progress = '^(?P<title>.*?\S)?\s*-\s*\d+/\d+$'
 
 [dates]
 # Every pattern below is matched against the folder a file sits in (the first folder

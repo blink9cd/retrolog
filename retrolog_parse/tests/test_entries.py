@@ -465,6 +465,18 @@ class MarkedLineTest(unittest.TestCase):
         line = marked_line([(("Wingdings/F041", "778899"), "  ")])
         self.assertEqual(parse_entries.parse_line(line, RULES).kind, "unparsed")
 
+    def test_long_non_matching_lines_finish_linearly(self) -> None:
+        # Regression: adjacent quantifiers in _DIVIDER, _unwrap, and
+        # _unknown_code_tail backtracked quadratically on failing lines.
+        for text in (
+            "-" * 25_000 + "film",
+            "(" + "a" * 20_000 + ") - k " + " " * 20_000 + "(",
+            "a" * 20_000 + " - k " + " " * 20_000 + "(",
+        ):
+            line = SourceLine(_REL_PATH, 1, text, (Segment((), text, ()),))
+            parsed = parse_entries.parse_line(line, RULES)
+            self.assertEqual(parsed.kind, "entries")
+
 
 if __name__ == "__main__":
     unittest.main()

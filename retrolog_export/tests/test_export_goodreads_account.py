@@ -36,6 +36,7 @@ sys.path.insert(0, str(_TESTS))
 import _retrolog_export_fuzz_profile  # noqa: E402, F401 - loads the deterministic profile before any @given
 import export_account  # noqa: E402 - after the sys.path inserts above
 import export_goodreads_account as gr  # noqa: E402 - after the sys.path inserts above
+import export_goodreads_keys as keys  # noqa: E402 - after the sys.path inserts above
 from goodreads_account_fixtures import (  # noqa: E402 - after the sys.path inserts above
     LIBRARY_HEADER,
     REQUIRED_COLUMNS,
@@ -133,26 +134,28 @@ class KeysTest(_LibraryCase):
             "Placeholder Book One (Invented Series, #2.5) ",
         ):
             with self.subTest(title=title):
-                self.assertEqual(gr.title_keys(title), ("placeholder book one",))
+                self.assertEqual(keys.title_keys(title), ("placeholder book one",))
 
     def test_a_parenthetical_without_a_number_is_kept(self) -> None:
         for title in ("Placeholder (Revised)", "Placeholder (a) b)", "Placeholder #3)"):
             with self.subTest(title=title):
-                self.assertEqual(len(gr.title_keys(title)), 1)
-                self.assertNotEqual(gr.title_keys(title), ("placeholder",))
+                self.assertEqual(len(keys.title_keys(title)), 1)
+                self.assertNotEqual(keys.title_keys(title), ("placeholder",))
 
     def test_a_subtitle_gives_a_second_key(self) -> None:
         self.assertEqual(
-            gr.title_keys("Placeholder Book One: A Novel (Invented Series, #1)"),
+            keys.title_keys("Placeholder Book One: A Novel (Invented Series, #1)"),
             ("placeholder book one a novel", "placeholder book one"),
         )
 
     def test_a_title_that_is_only_a_series_keeps_its_own_key(self) -> None:
-        self.assertEqual(gr.title_keys("(Invented Series, #1)"), ("invented series 1",))
+        self.assertEqual(
+            keys.title_keys("(Invented Series, #1)"), ("invented series 1",)
+        )
 
     def test_a_title_with_no_letter_has_no_key(self) -> None:
-        self.assertEqual(gr.title_keys(":"), ())
-        self.assertEqual(gr.title_keys(""), ())
+        self.assertEqual(keys.title_keys(":"), ())
+        self.assertEqual(keys.title_keys(""), ())
 
     def test_an_author_is_keyed_by_the_folded_last_word(self) -> None:
         for name, key in (
@@ -166,13 +169,13 @@ class KeysTest(_LibraryCase):
             ("...", ""),
         ):
             with self.subTest(name=name):
-                self.assertEqual(gr.author_key(name), key)
+                self.assertEqual(keys.author_key(name), key)
 
     def test_the_first_author_of_a_creator_is_keyed(self) -> None:
         self.assertEqual(
-            gr.first_author_key("Ann Placeholder & Invented Author"), "placeholder"
+            keys.first_author_key("Ann Placeholder & Invented Author"), "placeholder"
         )
-        self.assertEqual(gr.first_author_key(""), "")
+        self.assertEqual(keys.first_author_key(""), "")
 
     def test_the_account_keeps_every_title_key(self) -> None:
         account = self.read(
@@ -188,6 +191,8 @@ class KeysTest(_LibraryCase):
                 {
                     ("placeholder book one a novel", "author"),
                     ("placeholder book one", "author"),
+                    ("placeholderbookoneanovel", "author"),
+                    ("placeholderbookone", "author"),
                 }
             ),
         )

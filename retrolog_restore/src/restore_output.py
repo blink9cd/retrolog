@@ -96,11 +96,8 @@ def restore_markdown(restored: Sequence[Restored]) -> str:
 
 
 def _starts_formula(item: Restored) -> bool:
-    """Whether a free-text cell of ``item`` (name, tags, review) starts a formula."""
-    return any(
-        text.startswith(FORMULA_STARTS)
-        for text in (item.entry.name, item.entry.tags, item.review)
-    )
+    """Whether any output cell of ``item`` starts a formula."""
+    return any(text.startswith(FORMULA_STARTS) for text in _cells(item))
 
 
 def summary_lines(restored: Sequence[Restored]) -> list[str]:

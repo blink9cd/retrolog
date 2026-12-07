@@ -23,9 +23,9 @@ a descendant whose own parent exited before the kill, and which left that parent
 out of the POSIX walk's reach. ``bounded_run.md`` records why, and what has been run where.
 
 ``memory_limit=`` bounds the tree's memory too: on macOS and Linux a watchdog thread sums the
-tree's footprint every few milliseconds and, past the limit, kills the tree and raises
-``MemoryLimitExceeded`` (or ``MemoryWatchFailed``, killing it too, should a read fail);
-Windows refuses it before spawning (``src/boundedrun_memory.py``).
+tree's footprint every ``boundedrun_memory.POLL_SECONDS`` and, past the limit, kills the tree
+and raises ``MemoryLimitExceeded`` (or ``MemoryWatchFailed``, killing it too, should a read
+fail); Windows refuses it before spawning (``src/boundedrun_memory.py``).
 
 Entry point assumptions
 -----------------------
@@ -296,7 +296,7 @@ def kill_tree(pid: int) -> None:
         # its process-group id is its pid and the group needs no lookup. os.getpgid must not
         # be used: macOS refuses it (ESRCH) for a leader that has exited but is not yet
         # reaped, which is exactly when a grandchild can still hold the pipes. The lookup
-        # raised, killed nothing, and the timeout surfaced as an OSError instead. A member the
+        # would raise, kill nothing, and surface the timeout as an OSError instead. A member the
         # kill cannot signal cannot hang the caller either: a survivor still holding the pipes
         # makes the bounded re-read expire, which raises without output.
         boundedrun_posix_tree.kill_tree_posix(pid, KILL_TIMEOUT_SECONDS)
@@ -412,7 +412,7 @@ def run_bounded(
     Deliberately not used as a context manager: ``Popen.__exit__`` calls an unbounded ``wait()``,
     which would reintroduce the very hang this module removes on the failed-kill path.
     """
-    refuse_bad_call(argv, clock, stdin_text)
+    refuse_bad_call(argv, timeout, clock, stdin_text)
     memory = boundedrun_memory.memory_bound(memory_limit, sys.platform, tree_observer)
     proc, (stdout, stderr) = boundedrun_spawn.run_text(
         argv,
@@ -454,7 +454,7 @@ def run_bounded_bytes(
     what it does there, and so do *hide_window*, *memory_limit* and *tree_observer*, for the
     same reasons as :func:`run_bounded`'s.
     """
-    refuse_bad_call(argv, clock, stdin_bytes)
+    refuse_bad_call(argv, timeout, clock, stdin_bytes)
     memory = boundedrun_memory.memory_bound(memory_limit, sys.platform, tree_observer)
     proc, (stdout, stderr) = boundedrun_spawn.run_bytes(
         argv,
@@ -489,7 +489,7 @@ def stream_bounded(
     it (``src/boundedrun_stream.py``). Every refusal, ``memory_limit=`` on Windows among them,
     is raised here, before anything is spawned, and nothing starts until the stream is entered.
     """
-    refuse_bad_call(argv, None, None)
+    refuse_bad_call(argv, timeout, None, None)
     memory = boundedrun_memory.memory_bound(memory_limit, sys.platform, tree_observer)
     flags = spawn_creationflags(platform=sys.platform, hide_window=hide_window)
     spawn = boundedrun_stream.StreamSpawn(cwd, env, flags, _start_contained, _release)

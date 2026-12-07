@@ -1,7 +1,9 @@
 """Ask Letterboxd about one TMDb id at a time: the request, its pace, and the 429 back-off.
 
-``Prober.probe`` sends one HEAD for ``https://letterboxd.com/tmdb/<id>/`` through
-``bounded_fetch.head_url``, which follows no redirect, and returns the verdict
+``Prober.probe`` sends one GET for ``https://letterboxd.com/tmdb/<id>/`` through
+``bounded_fetch.get_no_follow_url``, which follows no redirect and reads no body (a
+HEAD would say the same, but Letterboxd's front end has answered every HEAD with a
+403 challenge since late 2026), and returns the verdict
 ``probe_verdict.classify`` reads from the answer. The only header it sets is a
 ``User-Agent`` naming this tool (urllib adds only ``Host`` and ``Connection: close``,
 and ``http.client`` beneath it ``Accept-Encoding: identity``): no cookie, no account,
@@ -26,8 +28,8 @@ from collections.abc import Callable, Mapping
 
 from probe_verdict import Outcome, bounded_fetch, classify, probe_url
 
-# bounded_fetch.head_url's shape: (url, timeout, headers) -> answer.
-Head = Callable[[str, float, Mapping[str, str]], bounded_fetch.HeadAnswer]
+# bounded_fetch.get_no_follow_url's shape: (url, timeout, headers) -> answer.
+Fetch = Callable[[str, float, Mapping[str, str]], bounded_fetch.HeadAnswer]
 
 # Exactly what every request carries, read-only so nothing can add a cookie to it.
 HEADERS: Mapping[str, str] = types.MappingProxyType(
@@ -89,21 +91,21 @@ def _status_outcome(error: urllib.error.HTTPError) -> Outcome:
 
 
 class Prober:
-    """Paced HEAD requests to Letterboxd, one instance per run."""
+    """Paced requests to Letterboxd, one instance per run."""
 
     def __init__(
         self,
         *,
         timeout: float,
         interval: float,
-        head: Head = bounded_fetch.head_url,
+        fetch: Fetch = bounded_fetch.get_no_follow_url,
         sleep: Callable[[float], None] = time.sleep,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
         """``timeout`` bounds each socket wait; ``interval`` separates two requests."""
         self._timeout = timeout
         self._interval = interval
-        self._head = head
+        self._fetch = fetch
         self._sleep = sleep
         self._clock = clock
         self._last_request: float | None = None
@@ -130,7 +132,7 @@ class Prober:
         self._pace()
         self.requests += 1
         try:
-            answer = self._head(url, self._timeout, HEADERS)
+            answer = self._fetch(url, self._timeout, HEADERS)
         except urllib.error.HTTPError as error:
             return _status_outcome(error)
         except (OSError, http.client.HTTPException, ValueError) as error:

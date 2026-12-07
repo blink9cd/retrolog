@@ -12,6 +12,7 @@ from __future__ import annotations
 import argparse
 import enum
 import json
+import math
 import shutil
 import sys
 import tempfile
@@ -72,11 +73,16 @@ def _count(minimum: int) -> Callable[[str], int]:
     return parse
 
 
+_MAX_TIMEOUT = 3600.0
+
+
 def _seconds(text: str) -> float:
-    """An argparse type: a number of seconds greater than zero."""
+    """An argparse type: a finite number of seconds in (0, _MAX_TIMEOUT]."""
     value = float(text)
-    if value <= 0:
-        raise argparse.ArgumentTypeError("must be greater than 0")
+    if not math.isfinite(value) or value <= 0 or value > _MAX_TIMEOUT:
+        raise argparse.ArgumentTypeError(
+            f"must be a finite number in (0, {_MAX_TIMEOUT:g}]"
+        )
     return value
 
 

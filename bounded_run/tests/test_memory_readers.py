@@ -17,6 +17,7 @@ import tempfile
 import unittest
 from collections.abc import Mapping, Sequence
 from pathlib import Path
+from unittest import mock
 
 from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
@@ -71,11 +72,11 @@ class _TableReader:
 class TreeFootprintTests(unittest.TestCase):
     def test_sums_every_descendant_breadth_first(self) -> None:
         reader = _TableReader({10: 1, 11: 2, 12: 4, 13: 8}, {10: [11, 12], 12: [13]})
-        self.assertEqual(boundedrun_memread.tree_footprint(10, reader), 15)
+        self.assertEqual(boundedrun_memread.tree_usage(10, reader).bytes, 15)
 
     def test_a_pid_listed_twice_is_counted_once(self) -> None:
         reader = _TableReader({10: 1, 11: 2}, {10: [11, 10], 11: [10]})
-        self.assertEqual(boundedrun_memread.tree_footprint(10, reader), 3)
+        self.assertEqual(boundedrun_memread.tree_usage(10, reader).bytes, 3)
 
     def test_counts_every_member_of_every_group_the_tree_reaches(self) -> None:
         # 20 was orphaned in the root's group, 30 in child 11's own group: neither has a
@@ -87,12 +88,12 @@ class TreeFootprintTests(unittest.TestCase):
             {10: [11, 12], 30: [31]},
             {10: 10, 11: 11, 12: 1, 20: 10, 30: 11, 31: 11, 999: 1},
         )
-        self.assertEqual(boundedrun_memread.tree_footprint(10, reader), 63)
+        self.assertEqual(boundedrun_memread.tree_usage(10, reader).bytes, 63)
 
     def test_the_root_group_is_walked_even_when_the_root_is_unreadable(self) -> None:
         # A leader that exited unreaped reports no group, as libproc reports a zombie.
         reader = _TableReader({20: 8}, {}, {20: 10})
-        self.assertEqual(boundedrun_memread.tree_footprint(10, reader), 8)
+        self.assertEqual(boundedrun_memread.tree_usage(10, reader).bytes, 8)
 
 
 class LibprocReaderTests(unittest.TestCase):
@@ -287,6 +288,27 @@ class MemoryReaderTests(unittest.TestCase):
         else:
             assert bound is not None
             self.assertIsInstance(bound.reader, boundedrun_memread.LibprocReader)
+
+    def test_bind_libproc_applies_signatures_to_loaded_library(self) -> None:
+        """Every host exercises bind_libproc's signature binding loop via a fake CDLL."""
+
+        class _FakeFn:
+            restype: object = None
+            argtypes: object = None
+
+        class _FakeLib:
+            def __init__(self) -> None:
+                for name, _, _ in boundedrun_memread.LIBPROC_SIGNATURES:
+                    setattr(self, name, _FakeFn())
+
+        fake = _FakeLib()
+        with mock.patch.object(ctypes, "CDLL", return_value=fake):
+            loaded = boundedrun_memread.bind_libproc()
+        self.assertIs(loaded, fake)
+        for name, restype, argtypes in boundedrun_memread.LIBPROC_SIGNATURES:
+            fn = getattr(fake, name)
+            self.assertEqual(fn.restype, restype)
+            self.assertEqual(fn.argtypes, argtypes)
 
 
 if __name__ == "__main__":

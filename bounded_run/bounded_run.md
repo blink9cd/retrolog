@@ -7,9 +7,8 @@ The bound is on time: it is measured on `time.monotonic()`, or on `clock=` when 
 `memory_limit=` the child's process tree is bounded in memory as well (*Memory bound* below),
 but that bounds the child, not this process. Nothing bounds the size of the output. Everything
 the child writes to stdout and stderr is read into this process's memory, and no option caps it.
-It is handed back whole in the
-`CompletedProcess`, or in the `TimeoutExpired` an expiry raises; only a failed tree kill drops it
-(property 3), and by then it has already been held. A child that writes a gigabyte well inside its
+It is handed back whole in the `CompletedProcess`, or in the `TimeoutExpired` an expiry raises;
+only a failed tree kill drops it (property 3), and by then it has already been held. A child that writes a gigabyte well inside its
 time costs this process more than a gigabyte, and nothing here stops it. *Measured behavior* below
 gives the multiple.
 
@@ -68,8 +67,8 @@ block where an EOF does not.
 `memory_limit`, in bytes, also bounds the memory of the child's whole process tree: past it the
 tree is killed and `MemoryLimitExceeded` is raised; should the tree become unreadable, it is
 killed too and `MemoryWatchFailed` is raised. `tree_observer`, a `TreeObserver`, is filled in
-with how many processes that watchdog saw in the tree, so it needs `memory_limit`. See *Memory
-bound* below.
+with how many processes that watchdog saw in the tree and the child's pid, so it needs
+`memory_limit`. See *Memory bound* below.
 
 `hide_window=True` starts the child with no console window on Windows (`CREATE_NO_WINDOW`, added
 to the `CREATE_SUSPENDED` every child gets there), and is ignored elsewhere. It exists for a
@@ -126,6 +125,10 @@ if stream.returncode != 0:
 - **The bound, while the caller reads.** A pipe read takes no timeout, so a deadline thread
   kills the tree when `timeout` passes, on `time.monotonic()` (there is no `clock=`), and the
   memory watchdog kills it on a breach. Either kill ends the read with the end of the stream.
+  A child that finished before the deadline, its stdout read to the end, its stderr closed,
+  and itself exited, is neither killed nor timed out by it, however long the caller then
+  stays inside the `with`. One still running at the deadline is killed and timed out, though
+  both its pipes have closed.
 - **How it ends.** Leaving the `with` after reading to the end waits, in what is left of
   `timeout`, for the child's exit and for its stderr to close, as `run_bounded` waits for
   both pipes: a descendant the child left behind holding stderr keeps the stream running,
@@ -140,7 +143,10 @@ if stream.returncode != 0:
   stderr tail) for a run past its deadline, or for one whose kill left it unreaped, when
   `returncode` is `None`. A nonzero exit is not raised: read `returncode`. A caller's own
   exception always wins over the outcome. A deadline kill that itself raised is that
-  `TimeoutExpired`'s cause, after the child alone was killed in its place.
+  `TimeoutExpired`'s cause, after the child alone was killed in its place. A tree kill that
+  raised on an early leave also killed the child alone, so a descendant may have survived:
+  after a body that raised nothing, that kill's own error is raised, and a body's own
+  exception carries it in a note (`add_note`).
 
 On Windows, without `memory_limit`, the child joins a job before it runs, as every other entry
 point's does, so the deadline kill reaches its whole tree there too.
@@ -170,9 +176,9 @@ out a real timeout.
 
 Kills the tree of every child a `run_bounded`, `run_bounded_bytes` or `stream_bounded` call has
 started and not yet finished, through `kill_tree`, and returns how many kills completed. It is
-for a caller's own signal handler: property 8 says why such a caller needs it. A kill that raises `OSError`,
-or the `ValueError` of a root the tree kill refuses with nothing sent, is skipped and not
-counted, so one tree that cannot be killed does not spare the rest. With nothing running it
+for a caller's own signal handler: property 8 says why such a caller needs it. A kill that
+raises `OSError`, or the `ValueError` of a root the tree kill refuses with nothing sent, is
+skipped and not counted, so one tree that cannot be killed does not spare the rest. With nothing running it
 kills nothing and returns 0. The registry behind it is `src/boundedrun_live.py`.
 
 ### `live_pids()`
@@ -214,8 +220,8 @@ The properties callers depend on:
    `TimeoutExpired` once the bounded re-read expires. Linux answers `getpgid` for an unreaped
    child, which is why a run under Linux never showed the defect.
 5. **The Windows kill reaches the tree after the direct child has exited, measured on Windows
-   CI** (*Proving the Windows branch*). `taskkill /T` rebuilds the tree from parent-pid links at the moment
-   of the kill, so it cannot start from a leader that has exited, and it misses the orphans of any
+   CI** (*Proving the Windows branch*). `taskkill /T` rebuilds the tree from parent-pid links at
+   the moment of the kill, so it cannot start from a leader that has exited, and it misses the orphans of any
    intermediate process that exited. So every child is created with `CREATE_SUSPENDED`, assigned
    to a job object of its own, and only then resumed; every descendant is born inside the job, and
    `kill_tree` terminates the job. A failure anywhere in that sequence kills the still-suspended
@@ -354,7 +360,7 @@ returned, so the child is resumed by finding its one thread in a `CreateToolhelp
 
 The job sets `JOB_OBJECT_LIMIT_BREAKAWAY_OK`, and not `KILL_ON_JOB_CLOSE`. Without
 breakaway-ok, a descendant that explicitly asks for `CREATE_BREAKAWAY_FROM_JOB` would have its
-`CreateProcess` *fail* inside the job, where it succeeded before containment existed; with it, that
+`CreateProcess` *fail* inside the job, where it would succeed outside one; with it, that
 process leaves the job and escapes the kill, which is what it asked for. Kill-on-close stays off so
 that closing the job when a run ends leaves a process the run deliberately detached still running,
 just as the POSIX path never signals a finished run's group.
@@ -385,7 +391,7 @@ captured before the kill, as `output`/`stdout` and `stderr`, the way `TimeoutExp
 it. A breach never comes back as an ordinary `CompletedProcess` with a signal return code: a
 caller that classifies a signal exit as a crash would otherwise misread its own bound. A breach
 whose kill failed, so that the timeout fired afterward, still raises `MemoryLimitExceeded`, with
-the kill's error as its cause. With `None`, no watchdog starts and the run is exactly as before.
+the kill's error as its cause. With `None`, no watchdog starts and nothing bounds memory.
 
 **It fails closed.** A read of the tree that raises (a reader error, not a process that went
 away, which reads as 0) kills the tree at once, as a breach would, and the call raises
@@ -397,7 +403,11 @@ carried). A watchdog that could not read would otherwise let the child run on wi
 all until the drain ended, the outcome the caller asked the bound to prevent. Should the
 watchdog thread fail to start, the child is killed and reaped before that error propagates,
 since nothing else would end it. And no kill begins once the run's end has stopped the watchdog,
-nor once the child has been reaped: by then its pid may be reused.
+nor once the child has been reaped: by then its pid may be reused. A reap does not wait for a
+kill under way by itself, so `stream_bounded` reaps only after stopping the watchdog, or while
+holding off its kills (`MemoryWatchdog.kills_held`). A capturing run cannot: its
+`communicate` reaps inside itself, so a breach kill already under way as the child exits can
+outlast that reap (`drain_watched`'s docstring weighs what that kill could then reach).
 
 "Went away" is narrow, so the bound cannot fail open by misreading a denial as an exit. On
 macOS only `ESRCH` means gone; every libproc call clears `errno` first and reads it after,
@@ -431,6 +441,16 @@ at one job and 13 at eight concurrent jobs, one that lives 20 ms in 72, and one 
 protects a campaign of many runs (one run that sees a descendant is enough), not each run. It
 needs `memory_limit=`, the only thing that walks the tree; given alone it raises `ValueError`
 before spawning, rather than report 0 as though nothing had run.
+
+**Which child it was.** The same observer's `pid` is the direct child's process ID, set when
+its watchdog is made, before the first poll, so it is there however the run ended: returned,
+timed out, or killed for its memory. It is `None` only when no child was watched: the spawn
+failed, the call was refused first, or the child started but containing it (putting it in its
+Windows job) raised before its watchdog was made, so that error is raised with no pid named.
+The return value stays a `CompletedProcess`, which
+holds no pid, so every existing caller is unchanged. It exists for a caller that must name each
+child afterwards, a crash-report claim, say: the pid is free for reuse once the run has ended,
+so it names the child only beside the time it ran, which the caller measures itself.
 
 The value must be a positive `int`; anything else (`0`, a negative, a `float`, a `bool`) raises
 `ValueError` before anything is spawned.
@@ -489,7 +509,9 @@ reaped. `tests/test_memory_readers.py` pins the tree sum, both readers (the
 over a directory laid out like `/proc`, so both run on every host); `tests/test_memory_watchdog.py`
 pins the watchdog's outcomes and the watched drain's; `tests/test_memory_fail_closed.py` pins
 gone against unreadable on both readers, through `run_bounded`, and live under `sandbox-exec`;
-`tests/test_tree_observer.py` pins the process count and the no-kill-once-reaped check;
+`tests/test_tree_observer.py` pins the process count, the child's pid (live, against the pid
+each child reports for itself, through all three entry points and a breach), and the
+no-kill-once-reaped check;
 `tests/test_root_unreadable.py` pins an unseen, unreaped child as a failed watch, a zombie child
 as none, and the reap race's grace.
 
@@ -510,7 +532,8 @@ bounded_run.run_bounded(argv, timeout=7200, clock=bounded_run.sleep_inclusive_cl
 - **With a clock,** the drain waits in slices of at most 30 s and re-reads the clock between them.
   The kill lands within one slice of *awake* time after the deadline, because nothing runs while
   the machine sleeps, the kill included.
-- **Without a clock,** behavior is unchanged. It stays opt-in: an orchestrator's per-stage bound
+- **Without a clock,** the bound is on `time.monotonic()`, as `communicate` measures it. A clock
+  stays opt-in: an orchestrator's per-stage bound
   that counted sleep would kill stages on a laptop that dozed mid-run.
 - **Not with stdin:** `clock=` with non-empty `stdin_text` or `stdin_bytes` raises `ValueError`
   before anything is spawned, because a sliced wait retries `communicate()`, and on CPython 3.12
@@ -523,8 +546,9 @@ and the kill-then-reread order. The POSIX tree kill lives in `src/boundedrun_pos
 second one, and the registry of running children `kill_live_trees` reads in
 `src/boundedrun_live.py`, a third. The `Popen` call itself, and the registration on the statement
 after it (property 8), live in `src/boundedrun_spawn.py`, a fourth. Each was split out to keep
-`bounded_run.py` to a reviewable length. `bounded_run.py` keeps the spawn's flags, Windows job
-containment, and `kill_tree`, which picks between them. `tests/test_live_registry.py` pins the
+`bounded_run.py` to a reviewable length. `bounded_run.py` keeps Windows job containment and
+`kill_tree`, which picks between it and the POSIX tree kill; the spawn's `creationflags` live
+in `src/boundedrun_spawn_flags.py`, a fifth. `tests/test_live_registry.py` pins the
 registry's bookkeeping with fakes, and kills a real child and grandchild mid-run, probing that
 both are gone. The memory watchdog (*Memory bound*) lives in `src/boundedrun_memory.py`, and the
 tree walk and its two platform readers in `src/boundedrun_memread.py`, and the check that the

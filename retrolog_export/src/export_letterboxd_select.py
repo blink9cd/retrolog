@@ -20,7 +20,7 @@ tests.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 
 from export_match import (
@@ -41,18 +41,6 @@ from export_types import Account, FilmKey, LetterboxdConfig, ResolvedRow, Review
 # A film sent now would put a held film's title on the account, and the next run would
 # then skip the held one as on-service: so it waits too, under that film's kind.
 _HELD_WITH_ANOTHER = "held with another film of this title until resolve settles it"
-
-
-def _held_keys(
-    films: Iterable[Film], holds: Mapping[str, Hold]
-) -> list[tuple[FilmKey, str]]:
-    """Every held film's row keys, each with its film's hold kind, in film order."""
-    return [
-        (key, holds[film.key][0])
-        for film in films
-        if film.key in holds
-        for key in _row_keys(film)
-    ]
 
 
 def _shared_hold(
@@ -161,20 +149,26 @@ def _grow_holds(
     same way. With ``watched_dates`` on, a film whose tagged entries would hide one
     (``_date_hold``) is held the same way. Stops when a pass holds nothing new.
     """
-    grew = True
-    while grew:
-        held = _held_keys(films, holds)
-        dated = [
-            (f, holds[f.key][0]) for f in films if watched_dates and f.key in holds
+    keys_of = {film.key: _row_keys(film) for film in films}
+    frontier = [film for film in films if film.key in holds]
+    free = [film for film in films if film.key not in holds]
+    while frontier and free:
+        held_keys = [
+            (key, holds[film.key][0]) for film in frontier for key in keys_of[film.key]
         ]
-        grew = False
-        for film in films:
-            if film.key in holds:
-                continue
-            shared = _shared_hold(film, held, on_service) or _date_hold(film, dated)
+        dated = [(film, holds[film.key][0]) for film in frontier if watched_dates]
+        next_frontier: list[Film] = []
+        remaining: list[Film] = []
+        for film in free:
+            shared = _shared_hold(film, held_keys, on_service) or _date_hold(
+                film, dated
+            )
             if shared is not None:
                 holds[film.key] = (shared, _HELD_WITH_ANOTHER)
-                grew = True
+                next_frontier.append(film)
+            else:
+                remaining.append(film)
+        frontier, free = next_frontier, remaining
 
 
 @dataclass(frozen=True)

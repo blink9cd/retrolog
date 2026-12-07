@@ -10,6 +10,7 @@ from __future__ import annotations
 import contextlib
 import io
 import errno
+import inspect
 import json
 import os
 import sys
@@ -30,7 +31,7 @@ from probe_fixtures import (  # noqa: E402 - after the sys.path inserts above
     MISSING,
     PRESENT,
     FakeClock,
-    FakeHead,
+    FakeFetch,
     http_error,
     import_row,
     write_import,
@@ -102,7 +103,7 @@ class _CliCase(unittest.TestCase):
         self.git_calls += 1
         return self.git_answer
 
-    def run_cli(self, head: FakeHead, *extra: str) -> tuple[int, str, str]:
+    def run_cli(self, fetch: FakeFetch, *extra: str) -> tuple[int, str, str]:
         argv = ["--files", str(self.files), "--out", str(self.out), *extra]
         stdout, stderr = io.StringIO(), io.StringIO()
         with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
@@ -110,7 +111,7 @@ class _CliCase(unittest.TestCase):
                 code = retrolog_probe.main(
                     argv,
                     run_git=self.run_git,
-                    head=head,
+                    fetch=fetch,
                     sleep=self.time.sleep,
                     clock=self.time.clock,
                 )
@@ -135,7 +136,7 @@ class ExitCodeTest(_CliCase):
         self.write_files()
 
     def test_all_present_is_0_with_a_count_line_and_the_report_path(self) -> None:
-        code, out, err = self.run_cli(FakeHead(PRESENT, PRESENT, PRESENT))
+        code, out, err = self.run_cli(FakeFetch(PRESENT, PRESENT, PRESENT))
         self.assertEqual(code, _EXIT_OK, err)
         self.assertEqual(
             out,
@@ -146,19 +147,19 @@ class ExitCodeTest(_CliCase):
         self.assertIn("## Missing (0 rows)", self.out.read_text(encoding="utf-8"))
 
     def test_a_missing_film_is_1(self) -> None:
-        code, _, err = self.run_cli(FakeHead(PRESENT, PRESENT, MISSING))
+        code, _, err = self.run_cli(FakeFetch(PRESENT, PRESENT, MISSING))
         self.assertEqual(code, _EXIT_FOUND)
         self.assertNotIn("Placeholder", err)
         report = self.out.read_text(encoding="utf-8")
         self.assertIn("| letterboxd-002.csv | 1 | 20 | Placeholder Film Two |", report)
 
     def test_an_unknown_film_is_1(self) -> None:
-        code, _, _ = self.run_cli(FakeHead(PRESENT, PRESENT, http_error(404)))
+        code, _, _ = self.run_cli(FakeFetch(PRESENT, PRESENT, http_error(404)))
         self.assertEqual(code, _EXIT_FOUND)
         self.assertIn("| HTTP 404 |", self.out.read_text(encoding="utf-8"))
 
     def test_a_failed_control_is_2_and_settles_nothing(self) -> None:
-        code, out, err = self.run_cli(FakeHead(MISSING), "--cache", str(self.cache))
+        code, out, err = self.run_cli(FakeFetch(MISSING), "--cache", str(self.cache))
         self.assertEqual(code, _EXIT_USAGE)
         self.assertEqual(out, "")
         self.assertIn("the check itself is not working", err)
@@ -170,23 +171,28 @@ class ExitCodeTest(_CliCase):
         self.assertEqual(cache["verdicts"], {})
 
     def test_the_control_id_is_an_option(self) -> None:
-        head = FakeHead(PRESENT, PRESENT, PRESENT)
-        code, _, _ = self.run_cli(head, "--control-id", "27")
+        fetch = FakeFetch(PRESENT, PRESENT, PRESENT)
+        code, _, _ = self.run_cli(fetch, "--control-id", "27")
         self.assertEqual(code, _EXIT_OK)
-        self.assertEqual(head.urls()[0], "https://letterboxd.com/tmdb/27/")
+        self.assertEqual(fetch.urls()[0], "https://letterboxd.com/tmdb/27/")
 
     def test_the_default_control_is_19_and_the_interval_2_seconds(self) -> None:
-        head = FakeHead(PRESENT, PRESENT, PRESENT)
-        self.run_cli(head)
-        self.assertEqual(head.urls()[0], "https://letterboxd.com/tmdb/19/")
+        fetch = FakeFetch(PRESENT, PRESENT, PRESENT)
+        self.run_cli(fetch)
+        self.assertEqual(fetch.urls()[0], "https://letterboxd.com/tmdb/19/")
         self.assertEqual(self.time.sleeps, [2.0, 2.0])
-        self.assertEqual({timeout for _, timeout, _ in head.calls}, {30.0})
+        self.assertEqual({timeout for _, timeout, _ in fetch.calls}, {30.0})
+
+    def test_the_real_request_is_a_get_that_follows_no_redirect(self) -> None:
+        # The CLI's own default, as Prober's: a GET, since Letterboxd challenges HEAD.
+        default = inspect.signature(retrolog_probe.main).parameters["fetch"].default
+        self.assertIs(default, retrolog_probe.bounded_fetch.get_no_follow_url)
 
     def test_interval_and_timeout_are_options(self) -> None:
-        head = FakeHead(PRESENT, PRESENT, PRESENT)
-        self.run_cli(head, "--interval", "5", "--timeout", "9")
+        fetch = FakeFetch(PRESENT, PRESENT, PRESENT)
+        self.run_cli(fetch, "--interval", "5", "--timeout", "9")
         self.assertEqual(self.time.sleeps, [5.0, 5.0])
-        self.assertEqual({timeout for _, timeout, _ in head.calls}, {9.0})
+        self.assertEqual({timeout for _, timeout, _ in fetch.calls}, {9.0})
 
 
 class CacheCliTest(_CliCase):
@@ -195,16 +201,16 @@ class CacheCliTest(_CliCase):
         self.write_files()
 
     def test_the_cache_is_written_and_a_rerun_sends_nothing(self) -> None:
-        self.run_cli(FakeHead(PRESENT, PRESENT, MISSING), "--cache", str(self.cache))
+        self.run_cli(FakeFetch(PRESENT, PRESENT, MISSING), "--cache", str(self.cache))
         self.assertEqual(
             json.loads(self.cache.read_text(encoding="utf-8")),
             {"schema": 1, "verdicts": {"10": "present", "20": "missing"}},
         )
         self.out.unlink()
-        head = FakeHead()
-        code, out, _ = self.run_cli(head, "--cache", str(self.cache))
+        fetch = FakeFetch()
+        code, out, _ = self.run_cli(fetch, "--cache", str(self.cache))
         self.assertEqual(code, _EXIT_FOUND)
-        self.assertEqual(head.calls, [])
+        self.assertEqual(fetch.calls, [])
         self.assertIn("(2 from the cache, 0 requests sent)", out)
 
     def test_cache_only_sends_nothing_and_calls_the_uncached_unknown(self) -> None:
@@ -213,10 +219,10 @@ class CacheCliTest(_CliCase):
             encoding="utf-8",
             newline="\n",
         )
-        head = FakeHead()
-        code, _, _ = self.run_cli(head, "--cache", str(self.cache), "--cache-only")
+        fetch = FakeFetch()
+        code, _, _ = self.run_cli(fetch, "--cache", str(self.cache), "--cache-only")
         self.assertEqual(code, _EXIT_FOUND)
-        self.assertEqual(head.calls, [])
+        self.assertEqual(fetch.calls, [])
         self.assertIn("| not in the cache |", self.out.read_text(encoding="utf-8"))
 
     def test_refresh_sends_again(self) -> None:
@@ -225,14 +231,14 @@ class CacheCliTest(_CliCase):
             encoding="utf-8",
             newline="\n",
         )
-        head = FakeHead(PRESENT, PRESENT, PRESENT)
-        code, _, _ = self.run_cli(head, "--cache", str(self.cache), "--refresh")
+        fetch = FakeFetch(PRESENT, PRESENT, PRESENT)
+        code, _, _ = self.run_cli(fetch, "--cache", str(self.cache), "--refresh")
         self.assertEqual(code, _EXIT_OK)
-        self.assertEqual(len(head.calls), 3)
+        self.assertEqual(len(fetch.calls), 3)
 
     def test_a_corrupt_cache_is_2_and_is_left_as_it_was(self) -> None:
         self.cache.write_bytes(b"{")
-        code, _, err = self.run_cli(FakeHead(), "--cache", str(self.cache))
+        code, _, err = self.run_cli(FakeFetch(), "--cache", str(self.cache))
         self.assertEqual(code, _EXIT_USAGE)
         self.assertIn("--cache is not a verdict cache", err)
         self.assertEqual(self.cache.read_bytes(), b"{")
@@ -244,7 +250,7 @@ class UsageTest(_CliCase):
         self.write_files()
 
     def assert_usage(self, *extra: str, says: str = "") -> None:
-        code, _, message = self.run_cli(FakeHead(), *extra)
+        code, _, message = self.run_cli(FakeFetch(), *extra)
         self.assertEqual(code, _EXIT_USAGE)
         self.assertIn(says, message)
         self.assertFalse(self.out.exists())
@@ -264,6 +270,7 @@ class UsageTest(_CliCase):
 
     def test_a_timeout_of_zero(self) -> None:
         self.assert_usage("--timeout", "0", says="greater than 0")
+        self.assert_usage("--timeout", "1e10", says="at most 3600")
 
     def test_a_control_id_the_rule_refuses(self) -> None:
         self.assert_usage("--control-id", "019", says="TMDb id")
@@ -288,27 +295,27 @@ class OutGuardTest(_CliCase):
 
     def test_an_existing_report_is_refused_before_any_request(self) -> None:
         self.out.write_text("earlier", encoding="utf-8", newline="\n")
-        head = FakeHead()
-        code, _, err = self.run_cli(head)
+        fetch = FakeFetch()
+        code, _, err = self.run_cli(fetch)
         self.assertEqual(code, _EXIT_USAGE)
         self.assertIn("refused --out: it exists", err)
-        self.assertEqual(head.calls, [])
+        self.assertEqual(fetch.calls, [])
         self.assertEqual(self.out.read_text(encoding="utf-8"), "earlier")
 
     def test_a_dangling_link_counts_as_existing(self) -> None:
         self.out.symlink_to(self.base / "nowhere")
-        code, _, _ = self.run_cli(FakeHead())
+        code, _, _ = self.run_cli(FakeFetch())
         self.assertEqual(code, _EXIT_USAGE)
 
     def test_a_report_inside_a_git_work_tree_is_refused_before_any_request(
         self,
     ) -> None:
         self.git_answer = _A_WORK_TREE
-        head = FakeHead()
-        code, _, err = self.run_cli(head)
+        fetch = FakeFetch()
+        code, _, err = self.run_cli(fetch)
         self.assertEqual(code, _EXIT_USAGE)
         self.assertIn("refused --out: inside a git work tree", err)
-        self.assertEqual(head.calls, [])
+        self.assertEqual(fetch.calls, [])
         self.assertGreater(self.git_calls, 0)
 
     def test_a_report_inside_the_files_folder_is_refused_before_any_request(
@@ -318,12 +325,12 @@ class OutGuardTest(_CliCase):
             with self.subTest(out=out.name):
                 self.out = out
                 (self.files / "sub").mkdir(exist_ok=True)
-                head = FakeHead()
-                code, _, err = self.run_cli(head)
+                fetch = FakeFetch()
+                code, _, err = self.run_cli(fetch)
                 self.assertEqual(code, _EXIT_USAGE)
                 self.assertIn("refused --out: inside the source tree", err)
                 self.assertNotIn(str(self.base), err)
-                self.assertEqual(head.calls, [])
+                self.assertEqual(fetch.calls, [])
                 self.assertFalse(out.exists())
 
     def test_a_report_under_a_dotted_files_path_is_refused(self) -> None:
@@ -331,32 +338,32 @@ class OutGuardTest(_CliCase):
         (self.base / "elsewhere").mkdir()
         self.files = self.base / "elsewhere" / ".." / "export-out"
         self.out = self.base / "export-out" / "report.md"
-        code, _, err = self.run_cli(FakeHead())
+        code, _, err = self.run_cli(FakeFetch())
         self.assertEqual(code, _EXIT_USAGE)
         self.assertIn("refused --out: inside the source tree", err)
 
     def test_a_report_named_beside_the_files_folder_is_accepted(self) -> None:
         self.out = self.base / "export-out-report.md"
-        code, _, err = self.run_cli(FakeHead(PRESENT, PRESENT, PRESENT))
+        code, _, err = self.run_cli(FakeFetch(PRESENT, PRESENT, PRESENT))
         self.assertEqual(code, _EXIT_OK, err)
 
     def test_a_report_that_appears_during_the_run_is_not_overwritten(self) -> None:
-        def head(url: str, timeout: float, headers: object) -> object:
+        def fetch(url: str, timeout: float, headers: object) -> object:
             self.out.write_text("raced", encoding="utf-8", newline="\n")
             return PRESENT
 
-        code, _, err = self.run_cli(head)  # type: ignore[arg-type]
+        code, _, err = self.run_cli(fetch)  # type: ignore[arg-type]
         self.assertEqual(code, _EXIT_USAGE)
         self.assertIn("refused --out: it exists", err)
         self.assertEqual(self.out.read_text(encoding="utf-8"), "raced")
 
     def test_a_report_in_a_missing_folder_is_refused_before_any_request(self) -> None:
         self.out = self.base / "no-such-folder" / "report.md"
-        head = FakeHead()
-        code, _, err = self.run_cli(head)
+        fetch = FakeFetch()
+        code, _, err = self.run_cli(fetch)
         self.assertEqual(code, _EXIT_USAGE)
         self.assertIn("refused --out: its folder does not exist", err)
-        self.assertEqual(head.calls, [])
+        self.assertEqual(fetch.calls, [])
 
     @unittest.skipUnless(_MODE_500_LOCKS, _NO_LOCK)
     def test_a_report_that_cannot_be_written_is_2_naming_no_path(self) -> None:
@@ -365,7 +372,7 @@ class OutGuardTest(_CliCase):
         self.out = locked / "report.md"
         locked.chmod(0o500)
         self.addCleanup(locked.chmod, 0o700)
-        code, _, err = self.run_cli(FakeHead(PRESENT, PRESENT, PRESENT))
+        code, _, err = self.run_cli(FakeFetch(PRESENT, PRESENT, PRESENT))
         self.assertEqual(code, _EXIT_USAGE)
         self.assertIn("could not write --out: PermissionError", err)
         self.assertNotIn(str(self.base), err)
@@ -374,7 +381,7 @@ class OutGuardTest(_CliCase):
         # The portable twin of the mode-500 test: the refusal is raised directly, so
         # the write-error path is proven on a host where chmod cannot lock a folder.
         with mock.patch.object(retrolog_probe, "write_atomic", side_effect=_DENIED):
-            code, _, err = self.run_cli(FakeHead(PRESENT, PRESENT, PRESENT))
+            code, _, err = self.run_cli(FakeFetch(PRESENT, PRESENT, PRESENT))
         self.assertEqual(code, _EXIT_USAGE)
         self.assertIn("could not write --out: PermissionError", err)
         self.assertNotIn(str(self.base), err)
@@ -384,15 +391,15 @@ class OutGuardTest(_CliCase):
         # A name component past the filesystem's limit: stat itself fails. The reason
         # is the host's (see _an_overlong_name_is_unexaminable); the refusal is not.
         self.out = self.base / _OVERLONG / "report.md"
-        head = FakeHead()
-        code, _, err = self.run_cli(head)
+        fetch = FakeFetch()
+        code, _, err = self.run_cli(fetch)
         self.assertEqual(code, _EXIT_USAGE)
         if _OVERLONG_IS_UNEXAMINABLE:
             self.assertIn("could not write --out: OSError", err)
         else:
             self.assertIn("refused --out: its folder does not exist", err)
         self.assertNotIn("xxx", err)
-        self.assertEqual(head.calls, [])
+        self.assertEqual(fetch.calls, [])
 
     def test_an_out_that_cannot_be_examined_is_2_naming_no_path(self) -> None:
         # The portable form of the overlong name: lstat raising other than a missing
@@ -405,13 +412,13 @@ class OutGuardTest(_CliCase):
                 raise too_long
             return real_lstat(path, *args, **kwargs)  # type: ignore[arg-type]
 
-        head = FakeHead()
+        fetch = FakeFetch()
         with mock.patch.object(retrolog_probe.os, "lstat", refuse_out):
-            code, _, err = self.run_cli(head)
+            code, _, err = self.run_cli(fetch)
         self.assertEqual(code, _EXIT_USAGE)
         self.assertIn("could not write --out: OSError", err)
         self.assertNotIn(str(self.base), err)
-        self.assertEqual(head.calls, [])
+        self.assertEqual(fetch.calls, [])
 
     @unittest.skipUnless(_MODE_500_LOCKS, _NO_LOCK)
     def test_a_cache_that_cannot_be_written_is_2_before_any_request(self) -> None:
@@ -420,23 +427,23 @@ class OutGuardTest(_CliCase):
         folder.chmod(0o500)
         self.addCleanup(folder.chmod, 0o700)
         cache = str(folder / "cache.json")
-        head = FakeHead(PRESENT, PRESENT)
-        code, _, err = self.run_cli(head, "--cache", cache)
+        fetch = FakeFetch(PRESENT, PRESENT)
+        code, _, err = self.run_cli(fetch, "--cache", cache)
         self.assertEqual(code, _EXIT_USAGE)
         self.assertIn("could not write --cache: PermissionError", err)
         self.assertFalse(self.out.exists())
-        self.assertEqual(head.urls(), [])
+        self.assertEqual(fetch.urls(), [])
 
     def test_a_cache_save_refused_by_permission_is_2_before_any_request(self) -> None:
         # The portable twin of the mode-500 cache test, as for the report above.
-        head = FakeHead(PRESENT, PRESENT)
+        fetch = FakeFetch(PRESENT, PRESENT)
         with mock.patch.object(retrolog_probe, "save_cache", side_effect=_DENIED):
-            code, _, err = self.run_cli(head, "--cache", str(self.cache))
+            code, _, err = self.run_cli(fetch, "--cache", str(self.cache))
         self.assertEqual(code, _EXIT_USAGE)
         self.assertIn("could not write --cache: PermissionError", err)
         self.assertNotIn(str(self.base), err)
         self.assertFalse(self.out.exists())
-        self.assertEqual(head.urls(), [])
+        self.assertEqual(fetch.urls(), [])
 
 
 class HelpTest(unittest.TestCase):

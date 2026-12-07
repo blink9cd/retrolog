@@ -2,8 +2,7 @@
 
 Private to ``bounded_run``: it sits in that tool's own ``src/`` folder, so nothing outside the
 tool folder imports it. Its name carries the tool's prefix, so it cannot shadow another tool's
-module on ``sys.path``. ``boundedrun_memory`` polls through it; the two sit apart to keep each
-file to a reviewable length.
+module on ``sys.path``. ``boundedrun_memory`` polls through it.
 
 macOS reads ``phys_footprint`` (what Activity Monitor calls Memory) through ``libproc``; Linux
 reads the resident set from ``/proc/<pid>/statm``. A process that is gone reads as 0, not as an
@@ -12,7 +11,7 @@ libproc, or a ``/proc/<pid>`` folder that no longer exists (for the run's own ch
 once it has been reaped: ``boundedrun_rootwatch``). Anything else that stops a read
 raises ``OSError``, so the watchdog kills the tree rather than run blind. That includes a member
 the reader may not inspect (``EPERM``: another uid, or a sandbox denying ``process-info*``),
-which once read as gone and let the bound fail open.
+which, taken for gone, would let the bound fail open.
 
 Which processes are the tree
 ----------------------------
@@ -237,11 +236,6 @@ def tree_usage(
     return TreeUsage(total, len(walk.seen))
 
 
-def tree_footprint(root: int, reader: TreeReader) -> int:
-    """Bytes used by *root*'s tree, summed (:func:`tree_usage`'s first half)."""
-    return tree_usage(root, reader).bytes
-
-
 def listing_failed(count: int, error: int) -> bool:
     """Whether a libproc listing that returned *count* with *error* in ``errno`` failed.
 
@@ -412,16 +406,16 @@ class ProcfsReader:
             return None
 
     @staticmethod
-    def _read_owned(path: Path, owner: Path) -> str | None:
-        """*path*'s text; None once *owner* (its process or thread) is gone, else OSError.
+    def _read_owned(path: Path, folder: Path) -> str | None:
+        """*path*'s text; None once *folder* (its process or thread) is gone, else OSError.
 
         A process's files stay readable while its ``/proc`` folder exists, a zombie's
-        included, so a read that fails while the owner is still listed is a real failure.
+        included, so a read that fails while its process or thread is still listed is a real failure.
         """
         try:
             return path.read_text(encoding="utf-8", errors="replace")
         except OSError:
-            if owner.exists():
+            if folder.exists():
                 raise
             return None
 

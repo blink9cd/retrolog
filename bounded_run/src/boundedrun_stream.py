@@ -10,7 +10,9 @@ Why a stream needs its own shape
 raw frames cannot afford. A stream hands the caller the stdout pipe instead, so the bounds must
 hold while the caller, not this module, does the reading. A blocking pipe read takes no timeout,
 so a deadline thread kills the tree when the timeout passes, which ends the read with EOF; the
-memory watchdog kills it the same way on a breach. A drain thread reads stderr as the child
+memory watchdog kills it the same way on a breach. A child that finished first (stdout read to
+its end, stderr closed, and exited) is left alone by the deadline, so a caller that stays inside
+the ``with`` past it still sees a clean run. A drain thread reads stderr as the child
 writes it, keeping only the last :data:`STDERR_TAIL_BYTES`, so a child writing a lot there never
 blocks on a full pipe, and an unbounded stderr cannot grow this process either.
 
@@ -25,7 +27,9 @@ included. Either way the leader is reaped, the watchdog stopped and the job rele
 ``with`` statement ends, an interrupt landing mid-ending included: it kills and reaps first.
 Only a body that raised nothing then sees the outcome raised: the breach first, as
 ``MemoryLimitExceeded`` or ``MemoryWatchFailed``, else ``subprocess.TimeoutExpired`` for a run
-past its deadline or one whose kill left it unreaped. A caller's own exception always wins.
+past its deadline or one whose kill left it unreaped, else, after an early leave whose tree
+kill raised and so killed the child alone, that kill's own error. A caller's own exception
+always wins, carrying a note that names such a kill error.
 
 The timeout is measured on ``time.monotonic()``, which stops while a Mac sleeps, as
 ``run_bounded`` without ``clock=`` does.
@@ -53,6 +57,9 @@ from boundedrun_drain import KillTreeFn
 
 #: The stderr bytes a stream keeps: the tail, for an error message, never the whole of it.
 STDERR_TAIL_BYTES = 64 * 1024
+
+#: Seconds between two looks at a watched leader's exit, once its stdout has ended.
+EXIT_POLL_SECONDS = 0.01
 
 #: How much the stderr drain reads at a time: one pipe buffer's worth.
 _READ_BYTES = 64 * 1024
@@ -187,15 +194,23 @@ class BoundedStream:
         exc: BaseException | None,
         traceback: TracebackType | None,
     ) -> None:
-        """End the child (see the module docstring), then raise its outcome if the body did not."""
+        """End the child (see the module docstring), then raise its outcome if the body did not.
+
+        A body that raised keeps its exception, with a note naming a tree kill that raised.
+        """
         self._end(kill=exc_type is not None or not self._eof)
-        if exc_type is None:
+        if exc is None:
             self._raise_outcome()
+        elif self._kill_error is not None:
+            exc.add_note(
+                f"bounded_run: the tree kill raised {self._kill_error!r}, so only the "
+                "child itself was killed; a descendant may still run"
+            )
 
     def _start_watchers(self, proc: subprocess.Popen[bytes]) -> None:
         """Start the memory watchdog, if bounded, then the stderr drain and the deadline."""
         self._deadline = time.monotonic() + self._timeout
-        if self._memory is not None:
+        if self._memory is not None:  # pragma: only-on posix
             watchdog = boundedrun_memory.MemoryWatchdog(
                 proc.pid,
                 self._memory.limit,
@@ -223,15 +238,38 @@ class BoundedStream:
         return max(0.0, self._deadline - time.monotonic())
 
     def _guard_deadline(self) -> None:
-        """Kill the tree as timed out once the deadline passes, unless the stream ended first."""
+        """Kill the tree as timed out once the deadline passes, unless the run ended first.
+
+        The run ended first when the stream was left, or when the child finished before the
+        deadline while the caller stayed inside the ``with`` (:meth:`_finished`).
+        """
         if self._stopped.wait(self._remaining()):
             return
         with self._kill_lock:
             # Checked under the lock the ending takes, so no kill begins once it has begun.
-            if self._stopped.is_set():
+            if self._stopped.is_set() or self._finished():
                 return
             self._timed_out = True
             self._kill(self._child())
+
+    def _finished(self) -> bool:
+        """Whether the child ended its run: stdout read to its end, stderr closed, and exited.
+
+        That is the run ``_await_tree`` accepts, so a finished run stays clean however long
+        the caller stays inside the ``with``. The exit is read with ``poll``, which reaps on
+        POSIX, so the watchdog is stopped first: no breach kill may then be under way as the
+        pid is freed. A child still running is killed as timed out next, which the stopped
+        watchdog no longer needs to bound.
+        """
+        if not self._eof or (self._drain is not None and self._drain.is_alive()):
+            return False
+        self._stop_watchdog()
+        return self._child().poll() is not None
+
+    def _stop_watchdog(self) -> None:
+        """Stop the memory watchdog, if bounded, so no kill of its begins after this returns."""
+        if self._watchdog is not None:  # pragma: only-on posix
+            self._watchdog.stop()
 
     def _kill(self, proc: subprocess.Popen[bytes]) -> None:
         """Kill *proc*'s tree; should that raise, keep the error and kill the child alone.
@@ -250,14 +288,18 @@ class BoundedStream:
 
         Anything raised while settling, an interrupt above all (``bounded_run.md``,
         property 7), kills the tree if any of it may still run, reaps the leader under its
-        bound, and propagates; the release runs however the ending ends.
+        bound, and propagates; the release runs however the ending ends. That includes an
+        interrupt while waiting for the kill lock, which a deadline kill may hold for up to the
+        kill's own bound: the stop is then set without the lock, since the kill holding it was
+        the deadline's last.
         """
         proc = self._child()
-        with self._kill_lock:
-            self._stopped.set()
         try:
+            with self._kill_lock:
+                self._stopped.set()
             self._settle(proc, kill=kill)
         except BaseException:
+            self._stopped.set()
             if self._tree_may_live(proc):
                 self._kill(proc)
             self._reap(proc)
@@ -297,14 +339,34 @@ class BoundedStream:
         """
         drain = self._drain
         assert drain is not None  # started on entry, and only an entered stream waits
-        try:
-            proc.wait(timeout=self._remaining())
-            drain.join(timeout=self._remaining())
-        except subprocess.TimeoutExpired:
-            pass  # the leader outlived the deadline; the check below kills it
+        self._await_exit(proc)
+        drain.join(timeout=self._remaining())
         if proc.returncode is None or drain.is_alive():
             self._timed_out = True
             self._kill(proc)
+
+    def _await_exit(self, proc: subprocess.Popen[bytes]) -> None:
+        """Wait, within what is left of the deadline, for the leader to exit, and reap it.
+
+        Unwatched, that is one bounded ``wait``. A watchdog may still have to kill a leader
+        that closed stdout but runs on, so it stays armed, and the reap is instead a ``poll``
+        every :data:`EXIT_POLL_SECONDS` inside its held kills: no breach kill is then under way
+        as the reap frees the pid (``MemoryWatchdog``).
+        """
+        watchdog = self._watchdog
+        if watchdog is not None:  # pragma: only-on posix
+            while True:
+                with watchdog.kills_held():
+                    if proc.poll() is not None:
+                        return
+                remaining = self._remaining()
+                if remaining <= 0:
+                    return
+                time.sleep(min(EXIT_POLL_SECONDS, remaining))
+        try:
+            proc.wait(timeout=self._remaining())
+        except subprocess.TimeoutExpired:
+            pass  # the leader outlived the deadline; the caller's check kills it
 
     def _tree_may_live(self, proc: subprocess.Popen[bytes]) -> bool:
         """Whether a kill could still reach a process: an unreaped leader, or a pipe holder.
@@ -315,7 +377,12 @@ class BoundedStream:
         return proc.returncode is None or holding
 
     def _reap(self, proc: subprocess.Popen[bytes]) -> None:
-        """Reap the leader under ``KILL_GRACE_SECONDS``; past it, record it as unreaped."""
+        """Reap the leader under ``KILL_GRACE_SECONDS``; past it, record it as unreaped.
+
+        The watchdog is stopped first, so none of its kills is under way as the reap frees
+        the pid for reuse (``MemoryWatchdog``).
+        """
+        self._stop_watchdog()
         try:
             proc.wait(timeout=KILL_GRACE_SECONDS)
         except subprocess.TimeoutExpired:
@@ -323,8 +390,7 @@ class BoundedStream:
 
     def _release(self, proc: subprocess.Popen[bytes]) -> None:
         """Stop the watchdog and the drain, close stdout, and forget the child's pid and job."""
-        if self._watchdog is not None:
-            self._watchdog.stop()
+        self._stop_watchdog()
         assert (
             proc.stdout is not None and proc.stderr is not None
         )  # both piped in __enter__
@@ -338,14 +404,22 @@ class BoundedStream:
         self.returncode = proc.returncode
 
     def _raise_outcome(self) -> None:
-        """Raise the breach, else the timeout, that ended the child; nothing for a clean run."""
-        if self._watchdog is not None and self._memory is not None:
-            verdict = boundedrun_memory._verdict(
+        """Raise the breach, else the timeout, else a failed tree kill; nothing for a clean run.
+
+        A tree kill that raised on an early leave is raised itself: it killed the child alone,
+        so a descendant may have survived it, and the caller must know.
+        """
+        if (
+            self._watchdog is not None and self._memory is not None
+        ):  # pragma: only-on posix
+            outcome = boundedrun_memory.verdict(
                 self._watchdog, self._argv, self._memory.limit, None, self.stderr
             )
-            if verdict is not None:
-                raise verdict from self._watchdog.error
+            if outcome is not None:
+                raise outcome from self._watchdog.error
         if self._timed_out or self._unreaped:
             raise subprocess.TimeoutExpired(
                 self._argv, self._timeout, stderr=self.stderr
             ) from self._kill_error
+        if self._kill_error is not None:
+            raise self._kill_error

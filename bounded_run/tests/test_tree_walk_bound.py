@@ -1,8 +1,8 @@
 """One poll's tree walk is bounded: a breach ends it early, and a walk past its cap fails closed.
 
-A child that forks faster than the walk reads its tree once kept a poll from ever finishing, so
-the sum never reached the limit check and the bound never fired. The walk now compares its
-running total to the limit as it goes, and stops at a process count and a monotonic deadline,
+A child that forks faster than the walk reads its tree can keep an unbounded poll from ever
+finishing, so the sum never reaches the limit check and the bound never fires. So the walk
+compares its running total to the limit as it goes, and stops at a process count and a monotonic deadline,
 raising the reader-failure path that kills the tree. Each test reads an endless stand-in tree,
 so nothing here forks.
 """

@@ -277,6 +277,34 @@ class CompareConvertersTest(_TempDirCase):
                 (result.status, result.detail), ("failed", "TimeoutExpired")
             )
 
+    def test_memory_limit_exceeded_fails_with_class_name(self) -> None:
+        error = survey_convert.bounded_run.MemoryLimitExceeded(["textutil"], 1024, 2048)
+        results = self._compare(RaisingRunner(error), Path("/opt/soffice"))
+        for result in results:
+            self.assertEqual(
+                (result.status, result.detail), ("failed", "MemoryLimitExceeded")
+            )
+
+    def test_memory_watch_failed_fails_with_class_name(self) -> None:
+        error = survey_convert.bounded_run.MemoryWatchFailed(["textutil"], 1024)
+        results = self._compare(RaisingRunner(error), Path("/opt/soffice"))
+        for result in results:
+            self.assertEqual(
+                (result.status, result.detail), ("failed", "MemoryWatchFailed")
+            )
+
+    def test_converter_memory_limit_by_platform(self) -> None:
+        self.assertGreater(survey_convert.CONVERTER_MEMORY_LIMIT, 0)
+        self.assertEqual(
+            survey_convert.converter_memory_limit("darwin"),
+            survey_convert.CONVERTER_MEMORY_LIMIT,
+        )
+        self.assertEqual(
+            survey_convert.converter_memory_limit("linux"),
+            survey_convert.CONVERTER_MEMORY_LIMIT,
+        )
+        self.assertIsNone(survey_convert.converter_memory_limit("win32"))
+
     def test_os_error_fails_with_class_name(self) -> None:
         textutil, _ = self._compare(RaisingRunner(FileNotFoundError("textutil")))
         self.assertEqual(

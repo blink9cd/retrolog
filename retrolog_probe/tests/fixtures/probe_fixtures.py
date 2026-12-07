@@ -5,7 +5,7 @@ and CSV writer. Every title is invented (``Placeholder Film One``) and every id 
 made up: nothing here comes from a real list or a real answer.
 
 The fakes record what the code under test asked for: ``FakeClock`` every wait, and
-``FakeHead`` every request's URL, timeout, and headers, so a test asserts the waits and
+``FakeFetch`` every request's URL, timeout, and headers, so a test asserts the waits and
 what was sent rather than measuring wall time or reaching the network.
 """
 
@@ -29,7 +29,7 @@ import bounded_fetch  # noqa: E402 - after the bootstrap above
 from export_letterboxd import COLUMNS  # noqa: E402 - export's src/ is on the path
 from export_pack import csv_text  # noqa: E402 - export's src/ is on the path
 
-# What Letterboxd answers, as head_url returns it: a film it has redirects to the film's
+# What Letterboxd answers, as get_no_follow_url returns it: a film it has redirects to the film's
 # page, and a film it lacks is a plain 200 at the /tmdb/ address.
 PRESENT = bounded_fetch.HeadAnswer(302, "/film/placeholder/")
 MISSING = bounded_fetch.HeadAnswer(200, None)
@@ -73,7 +73,7 @@ class FakeClock:
         self.now += seconds
 
 
-class FakeHead:
+class FakeFetch:
     """Answers each request with the next queued outcome and records what was sent."""
 
     def __init__(self, *outcomes: bounded_fetch.HeadAnswer | BaseException) -> None:
@@ -110,7 +110,7 @@ class ClosingHTTPError(urllib.error.HTTPError):
 
 
 def http_error(code: int, retry_after: str | None = None) -> ClosingHTTPError:
-    """An HTTP error status as head_url raises it, optionally with a Retry-After."""
+    """An HTTP error status as get_no_follow_url raises it, optionally with a Retry-After."""
     headers = email.message.Message()
     if retry_after is not None:
         headers["Retry-After"] = retry_after

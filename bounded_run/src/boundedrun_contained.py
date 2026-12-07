@@ -6,12 +6,12 @@ module on ``sys.path``.
 
 Why it sits apart
 -----------------
-It keeps ``bounded_run.py``, which holds the streaming entry point too, to a reviewable length.
-This is only the order a capturing run's drain follows: containment first, then the timed
-wait (``boundedrun_drain``), under the memory watchdog when a limit is set
-(``boundedrun_memory``), and the release however it ends. The containment itself and the
-release stay in ``bounded_run.py``, beside the spawn they are part of, and arrive here as
-arguments.
+The spawn lives in ``boundedrun_spawn`` and the streaming entry point's own ``Popen`` in
+``boundedrun_stream``; this module is only the order a capturing run's drain follows:
+containment first, then the timed wait (``boundedrun_drain``), under the memory watchdog when
+a limit is set (``boundedrun_memory``), and the release however it ends. The containment
+itself and the release stay in ``bounded_run.py``, beside the Windows job they manage, and
+arrive here as arguments.
 
 Entry point assumptions
 -----------------------
@@ -60,18 +60,18 @@ def drain_contained(
 
     try:
         contain(proc)
-        if memory is None:
-            return drain()
-        return boundedrun_memory.drain_watched(
-            proc.pid,
-            argv,
-            memory.limit,
-            memory.reader,
-            kill_tree_fn,
-            drain,
-            lambda: _kill_and_reap(proc, kill_tree_fn),
-            unreaped=lambda: proc.returncode is None,
-            observer=memory.observer,
-        )
+        if memory is not None:  # pragma: only-on posix
+            return boundedrun_memory.drain_watched(
+                proc.pid,
+                argv,
+                memory.limit,
+                memory.reader,
+                kill_tree_fn,
+                drain,
+                lambda: _kill_and_reap(proc, kill_tree_fn),
+                unreaped=lambda: proc.returncode is None,
+                observer=memory.observer,
+            )
+        return drain()
     finally:
         release(proc.pid)

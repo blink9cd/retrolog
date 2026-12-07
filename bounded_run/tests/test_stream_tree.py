@@ -171,6 +171,10 @@ class InterruptedEndingTests(unittest.TestCase):
         assert stream._watchdog is not None  # memory_limit= starts one
         self.assertFalse(stream._watchdog._thread.is_alive())
 
+
+class InterruptedAfterTreeGoneTests(unittest.TestCase):
+    """Portable check: an interrupt after the tree is gone kills nothing."""
+
     def test_an_interrupt_after_the_tree_is_gone_kills_nothing(self) -> None:
         # The leader is reaped and its pipes drained: no tree is left, and its pid may be
         # reused, so the interrupt's path must not signal it.
@@ -198,7 +202,7 @@ class InterruptedEndingTests(unittest.TestCase):
                 [sys.executable, "-c", "pass"],
                 timeout=_GENEROUS_TIMEOUT,
                 kill_tree_fn=killed.append,
-                memory_limit=1024 * _MIB,
+                memory_limit=1024 * _MIB if _READABLE else None,
             ) as stream:
                 self.assertEqual(stream.read(1), b"")
         self.assertEqual(killed, [])

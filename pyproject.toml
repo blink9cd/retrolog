@@ -1,6 +1,6 @@
 [project]
 name = "retrolog"
-version = "0.3.0"
+version = "0.3.1"
 description = "Turn a folder of old .txt, .doc and .docx media lists into files Letterboxd and Goodreads can import"
 readme = "README.md"
 license = "AGPL-3.0-or-later"

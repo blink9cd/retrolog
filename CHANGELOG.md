@@ -1,5 +1,36 @@
 # Changelog
 
+## 0.3.1 - 2026-12-07
+
+### Fixed
+
+- `retrolog_export --service goodreads` matches a book against the Goodreads library
+  export across joined and spaced titles (`Candle Maker` against `CandleMaker`),
+  inverted or dated author names (`Writer, Ann, 1972-` against `Ann Writer`, with
+  only ASCII digits 0 to 9 treated as dates), and every author on both sides (all
+  list coauthors and a library row's `Additional Authors` column, bounded to 40
+  names). Hold propagation in both services runs without cubic fixed-point passes.
+- `retrolog_probe` sends a GET request that follows no redirect and reads no body,
+  where Letterboxd's front end now answers HEAD requests with a 403 challenge.
+- `retrolog_parse` removes quadratic backtracking on long non-matching lines in its
+  divider, rewatch-tail, and unknown-code patterns, and in its sample `progress`
+  pattern.
+- `retrolog_survey`, `retrolog_parse`, and `retrolog_probe` reject non-finite or
+  overlong `--timeout` values (capped at 3600 seconds), and `bounded_run` rejects a
+  non-finite or non-positive `timeout` before spawning a child process.
+- `retrolog_resolve` caps Open Library search `author_name` lists to 40 entries, and
+  `retrolog_restore` checks every output cell (not only free-text columns) when
+  counting formula-starting cells.
+- `bounded_run` fixes stream cleanup races around watchdog kills, early exits, and
+  interrupts, and records the watched child's pid on `TreeObserver`.
+
+### Changed
+
+- `retrolog_review`'s pinned development lockfile updates `cross-spawn` to 7.1.2.
+- The live tests in `retrolog_resolve` and `retrolog_probe` skip when the remote
+  service refuses or fails to answer (403, 429, 5xx, or a failed request), rather
+  than failing on service availability.
+
 ## 0.3.0 - 2026-11-23
 
 ### Added

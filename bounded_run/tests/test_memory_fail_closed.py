@@ -1,8 +1,8 @@
 """The memory bound fails closed: a tree the readers may not read is a failed watch, never "gone".
 
-A sandbox that denies ``process-info*`` once made every libproc call fail with ``EPERM``, which
-the reader read as "every process is gone": footprint 0, no children, and a 200 MiB child
-finished under a 50 MiB bound. These suites pin the line between gone (``ESRCH`` on macOS, a
+A sandbox that denies ``process-info*`` makes every libproc call fail with ``EPERM``; a reader
+that took that for "every process is gone" read footprint 0 and no children, and a 200 MiB
+child finished under a 50 MiB bound. These suites pin the line between gone (``ESRCH`` on macOS, a
 ``/proc/<pid>`` that no longer exists on Linux) and unreadable (anything else), on fakes that
 run on every host, then through ``run_bounded``, then live under ``sandbox-exec`` on macOS.
 """
@@ -82,7 +82,7 @@ class LibprocDeniedTests(unittest.TestCase):
     def test_a_denied_tree_fails_the_walk(self) -> None:
         reader = reader_over(fake_libproc({}, {}, denied=_Everything()))  # type: ignore[arg-type]
         with self.assertRaises(OSError):
-            boundedrun_memread.tree_footprint(10, reader)
+            boundedrun_memread.tree_usage(10, reader).bytes
 
 
 class ListingVerdictTests(unittest.TestCase):

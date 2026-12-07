@@ -21,6 +21,7 @@ its report.
 from __future__ import annotations
 
 import argparse
+import math
 import os
 import sys
 import textwrap
@@ -55,7 +56,7 @@ sys.path[:0] = [str(folder) for folder in SOURCE_DIRS if str(folder) not in sys.
 
 import survey_guard  # noqa: E402 - after the src/ inserts
 from probe_cache import CacheError, Settled, load_cache, save_cache  # noqa: E402
-from probe_client import Head, Prober  # noqa: E402 - after the src/ inserts
+from probe_client import Fetch, Prober  # noqa: E402 - after the src/ inserts
 from probe_ids import is_tmdb_id  # noqa: E402 - after the src/ inserts
 from probe_input import ImportRows, InputError, read_imports  # noqa: E402
 from probe_report import report_markdown, summary_line  # noqa: E402
@@ -68,6 +69,7 @@ _DEFAULT_CONTROL = "19"
 _DEFAULT_INTERVAL = 2.0
 _MIN_INTERVAL = 1.0
 _DEFAULT_TIMEOUT = 30.0
+_MAX_SECONDS = 3600.0
 # Seconds the git work-tree question may take.
 _GIT_TIMEOUT = 15.0
 _OUT_EXISTS = "refused --out: it exists, and a report is never overwritten"
@@ -116,13 +118,16 @@ def _paragraphs(*texts: str) -> str:
 
 
 def _seconds(low: float, inclusive: bool) -> Callable[[str], float]:
-    """An argparse type: a finite number of seconds above (or from) ``low``."""
+    """An argparse type: a finite number of seconds in (or from) ``low`` up to ``_MAX_SECONDS``."""
 
     def parse(text: str) -> float:
         value = float(text)
-        if not value < float("inf") or value < low or (value == low and not inclusive):
+        too_low = value < low or (value == low and not inclusive)
+        if not math.isfinite(value) or too_low or value > _MAX_SECONDS:
             bound = f"at least {low}" if inclusive else f"greater than {low:g}"
-            raise argparse.ArgumentTypeError(f"must be {bound} seconds")
+            raise argparse.ArgumentTypeError(
+                f"must be {bound} and at most {_MAX_SECONDS:g} seconds"
+            )
         return value
 
     return parse
@@ -352,13 +357,13 @@ def main(
     argv: list[str] | None = None,
     *,
     run_git: survey_guard.GitRunner = survey_guard.real_git,
-    head: Head = bounded_fetch.head_url,
+    fetch: Fetch = bounded_fetch.get_no_follow_url,
     sleep: Callable[[float], None] = time.sleep,
     clock: Callable[[], float] = time.monotonic,
 ) -> int:
     """Check ``--files`` against Letterboxd, write ``--out``, and return the exit code.
 
-    ``run_git``, ``head``, ``sleep``, and ``clock`` are the seams the tests replace:
+    ``run_git``, ``fetch``, ``sleep``, and ``clock`` are the seams the tests replace:
     the --out guard's git call, the request, and the pace's waits and readings.
     """
     # First, before anything is printed: output piped to another program would
@@ -370,7 +375,7 @@ def main(
     prober = Prober(
         timeout=args.timeout,
         interval=args.interval,
-        head=head,
+        fetch=fetch,
         sleep=sleep,
         clock=clock,
     )

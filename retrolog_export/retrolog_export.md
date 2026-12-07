@@ -580,16 +580,29 @@ book from the lists is sent:
 A book from the lists matches an account book by ISBN-13, else by title and author.
 A title is compared ignoring case, spacing, and punctuation, with a trailing series
 part such as `(Name, #3)` dropped, and once more with any subtitle after the first
-`:` dropped too; either form matching is enough. An author is the last word of the
-first author's name, with accents dropped, so `Le Guin` against `Guin`, or a drift in
-initials, does not split a match. A book from the lists with no author matches its
-title alone, and the `on-service` detail says so.
+`:` dropped too; either form matching is enough. Each form is also compared with
+its spaces removed, on both sides, so a title written as two words meets the same
+title written as one (`Candle Maker` against `CandleMaker: A Memoir`, or
+`the file.doc` against `theFile.doc`). An author is a surname with accents dropped:
+the part before the first comma when the name is inverted (`Writer, Ann B.`), else
+the whole name, and of that its last word with no digit 0 to 9 in it, so `Le Guin`
+against `Guin`, a drift in initials, an inverted name, or a date after the name
+(`Writer, Ann, 1972-`) does not split a match. Every author on both sides is
+compared, not only the first: each author of a book from the lists, and an account
+book's `Author` with each name in its `Additional Authors` (a comma-separated list,
+read up to the bound `MAX_ADDITIONAL_AUTHORS` names; a file without that column
+reads as having none). So a book matches when the two sides credit it to any one
+shared author. A book from the lists with no author matches its title alone, and
+the `on-service` detail says so.
 
 The holds reach one step further for books, as they do for films: a free book that
 shares a held book's title and author would put that title on the account, and the
 next run would then skip the held book as read. So it is held with it, under the
-same kind and as an error. A book with no author shares a title with a held book of
-any author.
+same kind and as an error. Titles and authors are compared as the account match
+compares them, spaceless forms and every author included. A book with no author
+shares a title with a held book of any author. Goodreads can also credit
+contributors the lists never name (a translator, an illustrator), so a hold cannot
+foresee a match made through one of them.
 
 ### Goodreads books and their rows
 
@@ -604,10 +617,11 @@ them, as `held-split` errors: two books that share an Open Library work key, tha
 share a title and first author's last name, or where one has no author and its title
 is the other's. A title is compared as the account match compares one: a trailing
 series part dropped, and a match of either the whole title or the part before its
-subtitle (before the first `:`) is enough. A shared title alone does not hold two
-books whose full titles (subtitle kept) differ, when each carries an Open Library
-work and the two works differ: they are treated as different books, as two volumes of
-one collection are (`Collected Stories: Volume One` and `Volume Two`), and both are
+subtitle (before the first `:`) is enough. Unlike the account match, a split
+compares titles with their spaces kept and the first author alone. A shared title
+alone does not hold two books whose full titles (subtitle kept) differ, when each
+carries an Open Library work and the two works differ: they are treated as
+different books, as two volumes of one collection are (`Collected Stories: Volume One` and `Volume Two`), and both are
 sent. One book whose two subtitled forms resolved to two duplicate work records is
 sent twice the same way, unless an override gives both reads the same work. Two
 reads with the same full title are held even when their works differ, since Open

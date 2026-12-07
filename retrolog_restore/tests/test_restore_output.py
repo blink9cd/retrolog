@@ -125,15 +125,19 @@ class SummaryTest(unittest.TestCase):
         self.assertFalse(any("formula-cell" in line for line in lines))
 
     def test_each_entry_with_a_formula_start_is_counted_once(self) -> None:
+        bad_year = Restored(
+            DiaryEntry("Safe", "=2001", "u", "2026-01-05"), "", "", False
+        )
         restored = (
             _restored(name="=Placeholder"),
             _restored(tags="@tag"),
             _restored(review="-dash", tags="+both"),
             _restored(review="fine =later"),
+            bad_year,
             _THREE,
         )
         lines = restore_output.summary_lines(restored)
-        self.assertIn("review formula-cell: 3", lines)
+        self.assertIn("review formula-cell: 4", lines)
         self.assertNotIn("Placeholder", "\n".join(lines))
 
     def test_a_formula_cell_is_written_unchanged(self) -> None:

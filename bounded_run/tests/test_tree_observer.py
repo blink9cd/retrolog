@@ -66,11 +66,32 @@ class TreeUsageTests(unittest.TestCase):
         )
         usage = boundedrun_memread.tree_usage(10, reader)
         self.assertEqual((usage.bytes, usage.processes), (7, 3))
-        self.assertEqual(boundedrun_memread.tree_footprint(10, reader), 7)
+        self.assertEqual(boundedrun_memread.tree_usage(10, reader).bytes, 7)
 
     def test_a_lone_root_is_one_process(self) -> None:
         usage = boundedrun_memread.tree_usage(10, _TableReader({10: 5}, {}, {}))
         self.assertEqual(usage.processes, 1)
+
+    def test_watchdog_updates_observer_and_holds_kills(self) -> None:
+        observer = bounded_run.TreeObserver()
+        reader = _TableReader({10: 5, 11: 3}, {10: [11]}, {10: 10, 11: 10})
+        done = threading.Event()
+        watchdog = boundedrun_memory.MemoryWatchdog(
+            10,
+            4,
+            reader,
+            lambda _pid: done.set(),
+            interval=0.001,
+            observer=observer,
+        )
+        watchdog.start()
+        try:
+            with watchdog.kills_held():
+                pass
+            self.assertTrue(done.wait(timeout=10))
+        finally:
+            watchdog.stop()
+        self.assertEqual(observer.max_processes, 2)
 
 
 @unittest.skipIf(sys.platform == "win32", "memory_limit= is refused on Windows")
@@ -96,6 +117,46 @@ class LiveObserverTests(unittest.TestCase):
         )
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertGreaterEqual(observer.max_processes, 2)
+
+    def test_the_observer_names_the_child_it_watched(self) -> None:
+        # Live at the process boundary: the pid the child reports for itself is the one
+        # the observer carries out, through both capturing entry points.
+        code = "import os, sys; sys.stdout.write(str(os.getpid()))"
+        for run in (bounded_run.run_bounded, bounded_run.run_bounded_bytes):
+            with self.subTest(run=run.__name__):
+                observer = bounded_run.TreeObserver()
+                done = run(  # type: ignore[operator]
+                    [sys.executable, "-c", code],
+                    timeout=_LIVE_TIMEOUT,
+                    memory_limit=_ROOMY,
+                    tree_observer=observer,
+                )
+                self.assertEqual(done.returncode, 0)
+                self.assertEqual(observer.pid, int(done.stdout))
+
+    def test_a_streamed_child_is_named_too(self) -> None:
+        observer = bounded_run.TreeObserver()
+        code = "import os, sys; sys.stdout.write(str(os.getpid()))"
+        with bounded_run.stream_bounded(
+            [sys.executable, "-c", code],
+            timeout=_LIVE_TIMEOUT,
+            memory_limit=_ROOMY,
+            tree_observer=observer,
+        ) as stream:
+            written = stream.read(64)
+        self.assertEqual(observer.pid, int(written))
+
+    def test_a_breached_child_is_still_named(self) -> None:
+        observer = bounded_run.TreeObserver()
+        child = "import time\nheld = b'x' * (256 << 20)\ntime.sleep(30)\n"
+        with self.assertRaises(bounded_run.MemoryLimitExceeded):
+            bounded_run.run_bounded(
+                [sys.executable, "-c", child],
+                timeout=_LIVE_TIMEOUT,
+                memory_limit=64 << 20,
+                tree_observer=observer,
+            )
+        self.assertIsInstance(observer.pid, int)
 
     def test_a_breach_still_reports_what_was_seen(self) -> None:
         observer = bounded_run.TreeObserver()
@@ -129,6 +190,15 @@ class ObserverRefusalTests(unittest.TestCase):
 
     def test_a_fresh_observer_has_seen_nothing(self) -> None:
         self.assertEqual(bounded_run.TreeObserver().max_processes, 0)
+        self.assertIsNone(bounded_run.TreeObserver().pid)
+
+    def test_a_watchdog_names_its_pid_on_the_observer_before_it_polls(self) -> None:
+        observer = bounded_run.TreeObserver()
+        boundedrun_memory.MemoryWatchdog(
+            42, 100, _BreachingReader(), lambda _pid: None, observer=observer
+        )
+        self.assertEqual(observer.pid, 42)
+        self.assertEqual(observer.max_processes, 0)
 
 
 class _BreachingReader:

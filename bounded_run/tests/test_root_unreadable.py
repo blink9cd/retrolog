@@ -38,8 +38,8 @@ _PROMPT_SECONDS = 10.0
 _LIVE_TIMEOUT = 60.0
 
 #: A child that outlives its run's own bound, so only a kill ends it before that bound: one
-#: that ended on its own first would leave the failed watch nothing to kill, which a slowed
-#: watchdog once let happen to a five-second child, and the run then raised nothing.
+#: that ended on its own first would leave the failed watch nothing to kill, as a slowed
+#: watchdog did with a five-second child, and the run would then raise nothing.
 _UNWATCHED_SLEEP = 2 * _LIVE_TIMEOUT
 
 #: How long a throttled host really slept for one of the grace's short waits (measured).

@@ -163,7 +163,7 @@ def _candidate(work: object, step: Step) -> Candidate | None:
         title=title,
         original_title="",
         year=_year(work.get("first_publish_year")),
-        creator=CREATOR_JOINER.join(_texts(work.get("author_name"))),
+        creator=CREATOR_JOINER.join(_texts(work.get("author_name"))[:MAX_WORK_AUTHORS]),
         isbn13=_edition_isbn13(work, step),
     )
 

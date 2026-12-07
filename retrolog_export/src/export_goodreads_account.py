@@ -5,7 +5,8 @@
 is never either. The file is held to export_account's ``MEMBER_LIMIT`` and read under
 its ``csv_field_limit``, the bounds the Letterboxd reader uses, and must carry the
 ``Title``, ``Author``, ``ISBN13``, ``My Rating``, ``Exclusive Shelf`` and
-``Read Count`` columns; any others are ignored. Goodreads writes an ISBN cell as
+``Read Count`` columns; an ``Additional Authors`` column is read when present, and
+any others are ignored. Goodreads writes an ISBN cell as
 ``="9780000000002"`` (or ``=""`` for none), so a spreadsheet keeps its digits; the
 wrapper is dropped, and a plain cell is read as it is.
 
@@ -17,12 +18,15 @@ would add a second read of a book the owner already logged. A shelved book is se
 and ``shelved_on`` names its shelf, so export can list it to remove from the account
 before the import: the import would otherwise update it in place.
 
-A title's keys are parse's ``title_key`` of it with a trailing series parenthetical
-(``(Name, #3)``, ``(Name #3)``) dropped, and of that with any subtitle after the
-first ``:`` dropped too; two titles match on either. An author's key is the last word
-of the first author's name, folded (accents dropped, case folded), so ``Le Guin``
-against ``Guin`` or a drift in initials does not split a match. A list book with no
-author key matches the account by its title alone, and its entry says so.
+A title and author pair is each of a title's ``match_title_keys`` (its series and
+subtitle dropped, each key also without its spaces) with an author's ``author_key``
+(a surname, the part before a comma when the name is inverted, never a date), all
+from export_goodreads_keys. An account row pairs its titles with its ``Author`` and
+each of its ``Additional Authors``; a list book pairs them with every author of its
+``creator``, so a book credited to any one of its authors on either side still
+matches. A list book with no author key matches the account by its title alone, and
+its entry says so. The held-split rule keeps the spaced ``title_keys`` and the first
+author alone (``split_keys``).
 
 Every ``AccountError`` names the problem and the option, never a path or a title.
 """
@@ -32,7 +36,7 @@ from __future__ import annotations
 import csv
 import io
 import re
-import unicodedata
+from collections import deque
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -43,16 +47,26 @@ from types import MappingProxyType
 import export_account
 from export_account import AccountError, csv_field_limit
 from export_goodreads_config import SHELF_NAME
+from export_goodreads_keys import (
+    ListKeys,
+    additional_author_keys,
+    author_key,
+    first_author_key,
+    list_keys,
+    match_title_keys,
+    split_keys,
+    title_keys,
+)
 from export_select import Fate, Hold, Item, review_entry
 from export_types import ResolvedRow
-from parse_rows import title_key
-from resolve_columns import CREATOR_JOINER
 
 # The option every refusal names: the file is the operator's, its path is not ours.
 _OPTION = "--account"
 _TITLE, _AUTHOR, _ISBN13 = "Title", "Author", "ISBN13"
 _RATING, _SHELF, _COUNT = "My Rating", "Exclusive Shelf", "Read Count"
 REQUIRED_COLUMNS = (_TITLE, _AUTHOR, _ISBN13, _RATING, _SHELF, _COUNT)
+# Read when the header has it; a header without it reads as every cell empty.
+_ADDITIONAL = "Additional Authors"
 # The exclusive shelf that alone marks a book read, compared case-folded.
 _READ_SHELF = "read"
 # How Goodreads wraps an ISBN cell so a spreadsheet keeps its digits.
@@ -63,9 +77,6 @@ _ISBN13_DIGITS = re.compile(r"[0-9]{13}", re.ASCII)
 _COUNT_CELL = re.compile(r"[0-9]{1,6}(?:\.[0-9]{1,6})?", re.ASCII)
 # The local-file and end-of-directory signatures a zip starts with.
 _ZIP_SIGNATURES = (b"PK\x03\x04", b"PK\x05\x06", b"PK\x07\x08")
-# A series parenthetical holds "#" and a number: "(Name, #3)", "(Name #2.5)".
-_SERIES_NUMBER = re.compile(r"#[0-9]", re.ASCII)
-_SUBTITLE = ":"
 # The on-service entry's detail, and its title-alone form (worded as a film's is).
 _ON_SERVICE = "already read or rated on the account, so not sent"
 _ON_SERVICE_BY_TITLE = (
@@ -97,9 +108,9 @@ class GoodreadsAccount:
     """The books a Goodreads library export lists, read apart from shelved.
 
     Each ``*_titles`` collection holds a ``(title key, author key)`` pair for each
-    of a book's title keys (``title_keys``). A shelved book's ISBN-13 and pairs map
-    to its exclusive shelf (``shelf_name``); a key on two shelves keeps the first
-    row's.
+    of a book's title keys (``match_title_keys``) and each of its authors. A shelved
+    book's ISBN-13 and pairs map to its exclusive shelf (``shelf_name``); a key on
+    two shelves keeps the first row's.
     """
 
     read_isbns: frozenset[str]
@@ -118,45 +129,7 @@ class _Columns:
     rating: int
     shelf: int
     count: int
-
-
-def _without_series(title: str) -> str:
-    """``title`` less a trailing series parenthetical, if it ends in one.
-
-    Found by the last "(" rather than a regex, so a long cell costs one scan. A
-    parenthetical with no "#<digit>", or holding a ")" of its own, is kept.
-    """
-    stripped = title.rstrip()
-    start = stripped.rfind("(")
-    inner = stripped[start + 1 : -1]
-    if start < 0 or not stripped.endswith(")") or ")" in inner:
-        return title
-    return stripped[:start] if _SERIES_NUMBER.search(inner) else title
-
-
-def title_keys(title: str) -> tuple[str, ...]:
-    """The keys ``title`` matches by: the series-free title's, then its subtitle-free.
-
-    A title that is only a series parenthetical keeps its own key; an empty one is cut.
-    """
-    base = _without_series(title)
-    if not title_key(base):
-        base = title
-    main = base.split(_SUBTITLE, 1)[0]
-    return tuple(dict.fromkeys(key for key in map(title_key, (base, main)) if key))
-
-
-def author_key(name: str) -> str:
-    """The last word of ``name``, accents dropped, case folded and punctuation dropped."""
-    decomposed = unicodedata.normalize("NFKD", name)
-    folded = "".join(char for char in decomposed if not unicodedata.combining(char))
-    words = title_key(folded).split()
-    return words[-1] if words else ""
-
-
-def first_author_key(creator: str) -> str:
-    """The ``author_key`` of the first of resolve's ``creator`` names."""
-    return author_key(creator.split(CREATOR_JOINER, 1)[0])
+    additional: int | None
 
 
 def _isbn(cell: str) -> str:
@@ -189,12 +162,17 @@ def _cell(cells: Sequence[str], at: int) -> str:
 
 
 def _columns(header: Sequence[str]) -> _Columns:
-    """Where ``header`` puts each required column; ``AccountError`` naming any absent."""
+    """Where ``header`` puts each column; ``AccountError`` naming any required absent.
+
+    The optional ``Additional Authors`` column's place is None when it is absent.
+    """
     missing = [column for column in REQUIRED_COLUMNS if column not in header]
     if missing:
         noun = "column" if len(missing) == 1 else "columns"
         raise AccountError(f"{_OPTION}: header lacks the {', '.join(missing)} {noun}")
-    return _Columns(*(header.index(column) for column in REQUIRED_COLUMNS))
+    title, author, isbn13, rating, shelf, count = map(header.index, REQUIRED_COLUMNS)
+    additional = header.index(_ADDITIONAL) if _ADDITIONAL in header else None
+    return _Columns(title, author, isbn13, rating, shelf, count, additional)
 
 
 @dataclass(frozen=True)
@@ -207,9 +185,16 @@ class _Book:
     shelf: str
 
 
+def _authors(cells: Sequence[str], at: _Columns) -> tuple[str, ...]:
+    """The row's ``Author`` key (even ""), then each new Additional Authors key."""
+    extra = "" if at.additional is None else _cell(cells, at.additional)
+    first = author_key(_cell(cells, at.author))
+    return tuple(dict.fromkeys((first, *additional_author_keys(extra))))
+
+
 def _book(cells: Sequence[str], at: _Columns) -> _Book:
     """One CSV row as a ``_Book``; a short row is read with the cells it has."""
-    author = author_key(_cell(cells, at.author))
+    authors = _authors(cells, at)
     shelf = shelf_name(_cell(cells, at.shelf))
     read = (
         shelf == _READ_SHELF
@@ -218,7 +203,11 @@ def _book(cells: Sequence[str], at: _Columns) -> _Book:
     )
     return _Book(
         isbn13=_isbn(_cell(cells, at.isbn13)),
-        titles=frozenset((key, author) for key in title_keys(_cell(cells, at.title))),
+        titles=frozenset(
+            (key, author)
+            for key in match_title_keys(_cell(cells, at.title))
+            for author in authors
+        ),
         read=read,
         shelf=shelf,
     )
@@ -306,31 +295,7 @@ def read_account(path: Path) -> GoodreadsAccount:
     return parse_library_csv(export_account.decoded(_OPTION, data))
 
 
-@dataclass(frozen=True)
-class _ListKeys:
-    """A list book's match keys: its title and author pairs, and its authorless titles.
-
-    ``authorless`` holds the title keys of the rows with no author key, which match
-    an account title by the title alone.
-    """
-
-    pairs: frozenset[tuple[str, str]]
-    authorless: frozenset[str]
-
-
-def _list_keys(book: Item) -> _ListKeys:
-    """Every title and author pair ``book``'s rows give, and its authorless titles."""
-    pairs: set[tuple[str, str]] = set()
-    authorless: set[str] = set()
-    for row in book.rows:
-        author = first_author_key(row.creator)
-        keys = title_keys(row.title)
-        pairs.update((key, author) for key in keys if author)
-        authorless.update(keys if not author else ())
-    return _ListKeys(frozenset(pairs), frozenset(authorless))
-
-
-def _title_match(keys: _ListKeys, titles: frozenset[tuple[str, str]]) -> str | None:
+def _title_match(keys: ListKeys, titles: frozenset[tuple[str, str]]) -> str | None:
     """How ``keys`` meet ``titles``: the on-service detail, or None for no match.
 
     An exact pair is asked first, so a book matched both ways reads as exact.
@@ -342,18 +307,24 @@ def _title_match(keys: _ListKeys, titles: frozenset[tuple[str, str]]) -> str | N
     return None
 
 
-def _joins_hold(held: _ListKeys, free: _ListKeys) -> bool:
-    """Whether sending ``free`` would make ``account_fate`` skip ``held`` next run.
-
-    Sent, ``free`` lands on the account under its pairs, so ``_title_match`` asks
-    those. An authorless title of ``free`` lands under whatever author Goodreads
-    gives it, so it stands for any author: it joins when it equals any of
-    ``held``'s title keys, paired or authorless.
-    """
-    if _title_match(held, free.pairs) is not None:
-        return True
-    held_titles = held.authorless | {key for key, _ in held.pairs}
-    return not free.authorless.isdisjoint(held_titles)
+def _hold_index(
+    books: Sequence[Item], keys: Mapping[str, ListKeys]
+) -> tuple[
+    dict[tuple[str, str], list[str]], dict[str, list[str]], dict[str, list[str]]
+]:
+    """Index books by the pairs, pair titles, and authorless titles a hold can meet."""
+    by_pair: dict[tuple[str, str], list[str]] = {}
+    by_pair_title: dict[str, list[str]] = {}
+    by_authorless: dict[str, list[str]] = {}
+    for book in books:
+        item_keys = keys[book.key]
+        for pair in item_keys.pairs:
+            by_pair.setdefault(pair, []).append(book.key)
+        for title in {title for title, _ in item_keys.pairs}:
+            by_pair_title.setdefault(title, []).append(book.key)
+        for title in item_keys.authorless:
+            by_authorless.setdefault(title, []).append(book.key)
+    return by_pair, by_pair_title, by_authorless
 
 
 def account_fate(book: Item, account: GoodreadsAccount, config: object) -> Fate:
@@ -367,7 +338,7 @@ def account_fate(book: Item, account: GoodreadsAccount, config: object) -> Fate:
     del config  # the account alone decides a book's fate
     if any(row.isbn13 and row.isbn13 in account.read_isbns for row in book.rows):
         return None, [review_entry(book, "on-service", _ON_SERVICE)]
-    detail = _title_match(_list_keys(book), account.read_titles)
+    detail = _title_match(list_keys(book.rows), account.read_titles)
     if detail is not None:
         return None, [review_entry(book, "on-service", detail)]
     return book, []
@@ -385,7 +356,7 @@ def shelved_on(book: Item, account: GoodreadsAccount) -> str | None:
     for row in book.rows:
         if row.isbn13 and row.isbn13 in account.shelved_isbns:
             return account.shelved_isbns[row.isbn13]
-    keys = _list_keys(book)
+    keys = list_keys(book.rows)
     for pair in sorted(keys.pairs):
         if pair in account.shelved_titles:
             return account.shelved_titles[pair]
@@ -400,47 +371,50 @@ def grow_holds(books: Sequence[Item], holds: dict[str, Hold], config: object) ->
 
     A free book whose title and author pairs, put on the account by sending it,
     would make ``account_fate`` skip a held book on the next run is held too, under
-    that book's kind, and passes the hold on in turn; an authorless title of it
-    matches a held book's title under any author (``_joins_hold``). Stops when a pass
-    holds nothing new. ``config`` is unused, as in ``account_fate``.
+    that book's kind, and passes the hold on in turn; an authorless title of either
+    matches the other's title under any author. Goodreads can also credit
+    contributors the lists never name (a translator, an illustrator), so a match
+    made through one of them cannot be foreseen here. Propagated via an indexed
+    queue so transitive chains stay linear in the number of keys. ``config`` is
+    unused, as in ``account_fate``.
     """
     del config  # the keys alone decide a hold
-    keys = {book.key: _list_keys(book) for book in books}
-    grew = True
-    while grew:
-        held = [
-            (keys[book.key], holds[book.key][0]) for book in books if book.key in holds
+    keys = {book.key: list_keys(book.rows) for book in books}
+    by_pair, by_pair_title, by_authorless = _hold_index(books, keys)
+    queue = deque(book.key for book in books if book.key in holds)
+    while queue:
+        held_key = queue.popleft()
+        kind = holds[held_key][0]
+        held = keys[held_key]
+        held_titles = held.authorless | {title for title, _ in held.pairs}
+        joined = [
+            *(k for pair in held.pairs for k in by_pair.pop(pair, ())),
+            *(k for title in held.authorless for k in by_pair_title.pop(title, ())),
+            *(k for title in held_titles for k in by_authorless.pop(title, ())),
         ]
-        grew = False
-        for book in books:
-            if book.key in holds:
-                continue
-            sent = keys[book.key]
-            shared = next(
-                (kind for other, kind in held if _joins_hold(other, sent)), None
-            )
-            if shared is not None:
-                holds[book.key] = (shared, HELD_WITH_ANOTHER)
-                grew = True
+        for key in joined:
+            if key not in holds:
+                holds[key] = (kind, HELD_WITH_ANOTHER)
+                queue.append(key)
 
 
 def _split_groups(books: Sequence[Item]) -> tuple[_Groups, set[str]]:
     """The items each split key groups, and the title keys some row has no author for.
 
-    Each book adds its key under every title and author pair, every title key (paired
-    or authorless) and every work key its rows give.
+    Each book adds its key under every title and first author pair, every title key
+    (paired or authorless) and every work key its rows give (``split_keys``).
     """
     groups: _Groups = {}
     authorless: set[str] = set()
     for book in books:
-        keys = _list_keys(book)
-        split_keys = [
+        keys = split_keys(book.rows)
+        grouped_by = [
             *((_BY_PAIR, title, author) for title, author in keys.pairs),
             *((_BY_TITLE, title) for title, _ in keys.pairs),
             *((_BY_TITLE, title) for title in keys.authorless),
             *((_BY_WORK, row.ol_work) for row in book.rows if row.ol_work),
         ]
-        for split_key in split_keys:
+        for split_key in grouped_by:
             groups.setdefault(split_key, set()).add(book.key)
         authorless |= keys.authorless
     return groups, authorless
@@ -466,7 +440,7 @@ def book_splits(
 
     Two items are one book split apart when they share a work key, or a title and
     author pair (``_split_groups``), or an authorless title of one is any title of
-    the other (as in ``_joins_hold``), unless a title alone joins two ``_apart``
+    the other (as in ``grow_holds``), unless a title alone joins two ``_apart``
     (volumes). Goodreads' ``split_holds``: each is ``held-split``, since the reads
     settle together, unless ``account_fate`` skips the whole group as on-service.
     """

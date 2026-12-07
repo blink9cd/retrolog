@@ -29,8 +29,9 @@ LineKind = Literal[
 
 # The closer each rewatch opener pairs with.
 _CLOSERS = {"(": ")", "[": "]"}
-# A divider: dashes and spaces only, at least one dash.
-_DIVIDER = re.compile(r"[-\s]*-[-\s]*")
+# A divider: dashes and spaces only, at least one dash. Leading whitespace is
+# matched once before the first dash so a non-matching line never backtracks.
+_DIVIDER = re.compile(r"\s*-[-\s]*")
 # A trailing code-shaped token: a letter, or two joined by the separator ({sep}).
 _CODE_SHAPE = r"[a-z](?:{sep}[a-z])?"
 # A trailing "(...)" comment, as one regex fragment.
@@ -167,8 +168,8 @@ def _unwrap(text: str, rules: Rules) -> tuple[str, bool]:
     end = _paired_closer(text)
     if end is None:
         return text, False
-    tail = rf"(?:[\s-]+{_code_shape(rules)})?\s*(?:{_COMMENT})?\s*"
-    if not re.fullmatch(tail, text[end + 1 :]):
+    tail = rf"(?:[\s-]+{_code_shape(rules)})?(?:\s*{_COMMENT})?"
+    if not re.fullmatch(tail, text[end + 1 :].rstrip()):
         return text, False
     return _strip_star(text[1:end] + text[end + 1 :]), True
 
@@ -180,8 +181,8 @@ def _code_pattern(rules: Rules) -> re.Pattern[str]:
 
 def _unknown_code_tail(body: str, rules: Rules) -> re.Match[str] | None:
     """A dash, then a code-shaped token of either case, then an optional comment, at the end."""
-    pattern = rf"-\s*{_code_shape(rules)}\s*(?:{_COMMENT})?\s*$"
-    return re.search(pattern, body, re.IGNORECASE)
+    pattern = rf"-\s*{_code_shape(rules)}(?:\s*{_COMMENT})?$"
+    return re.search(pattern, body.rstrip(), re.IGNORECASE)
 
 
 def _unknown_code(body: str, rules: Rules) -> bool:

@@ -16,9 +16,10 @@ from __future__ import annotations
 
 import argparse
 import enum
+import math
 import sys
 import tempfile
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from fnmatch import fnmatchcase
 from pathlib import Path, PurePosixPath
 
@@ -94,16 +95,25 @@ class _Refused(Exception):
     """The run may not start or finish; the message names no path."""
 
 
-def _positive(kind: Callable[[str], float]) -> Callable[[str], float]:
-    """An argparse type: a number of ``kind`` greater than zero."""
+_MAX_TIMEOUT = 3600.0
 
-    def parse(text: str) -> float:
-        value = kind(text)
-        if value <= 0:
-            raise argparse.ArgumentTypeError("must be greater than 0")
-        return value
 
-    return parse
+def _positive_int(text: str) -> int:
+    """An argparse type: an integer greater than zero."""
+    value = int(text)
+    if value <= 0:
+        raise argparse.ArgumentTypeError("must be greater than 0")
+    return value
+
+
+def _seconds(text: str) -> float:
+    """An argparse type: a finite number of seconds in (0, _MAX_TIMEOUT]."""
+    value = float(text)
+    if not math.isfinite(value) or value <= 0 or value > _MAX_TIMEOUT:
+        raise argparse.ArgumentTypeError(
+            f"must be a finite number in (0, {_MAX_TIMEOUT:g}]"
+        )
+    return value
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -149,14 +159,14 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--max-bytes",
-        type=_positive(int),
+        type=_positive_int,
         default=_DEFAULT_MAX_BYTES,
         help="Per-file size limit (text bytes, .doc file size or Word "
         "uncompressed size).",
     )
     parser.add_argument(
         "--timeout",
-        type=_positive(float),
+        type=_seconds,
         default=120.0,
         help="Seconds per converter or git call.",
     )

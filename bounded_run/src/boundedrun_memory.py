@@ -37,10 +37,11 @@ only.
 
 from __future__ import annotations
 
+import contextlib
 import mmap
 import subprocess
 import threading
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from pathlib import Path
 from typing import NamedTuple, Optional, TypeVar, Union
 
@@ -158,11 +159,19 @@ class TreeObserver:
     ``max_processes`` is the most processes one poll found in the tree, the child included:
     0 before any poll, 1 for a child that ran alone, more once any descendant was seen. A
     descendant that started and ended between two polls is never seen.
+
+    ``pid`` is the direct child's process ID, set as its watchdog is made, before the first
+    poll, so a caller that must name the child afterwards (a crash-report claim) can, however
+    the run ended: ``None`` only when no child was watched (it never started, the run was
+    refused before spawning, or the child started but containing it, in its Windows job,
+    raised before its watchdog was made). Once the run has ended that pid is free for
+    the system to reuse, so it names the child only together with the time it ran.
     """
 
     def __init__(self) -> None:
         """Start having seen nothing."""
         self.max_processes = 0
+        self.pid: int | None = None
 
 
 class MemoryBound(NamedTuple):
@@ -231,9 +240,13 @@ class MemoryWatchdog:
     raises too, that is ``kill_error``. The thread never raises; the caller decides.
 
     No kill begins once :meth:`stop` has begun, nor once *unreaped* says the child was reaped:
-    both take one lock, and the kill checks under it. Once the run has ended its child may be
-    reaped and its pid reused, so a kill that late could reach a stranger. Each poll's process
-    count goes to *observer*, when one is given.
+    the kill checks both under its lock. A reap does not take that lock by itself, so a caller
+    reaps the child only once :meth:`stop` has returned, or inside :meth:`kills_held`; either
+    way no kill is under way as the reap frees the pid, which could otherwise be reused and a
+    late kill reach a stranger. The stream does both. :func:`drain_watched` cannot: its drain
+    is ``communicate``, which reaps inside itself, so there a breach kill already under way as
+    the child exits may outlast the reap (see that function). Each poll's process count goes
+    to *observer*, when one is given.
     """
 
     def __init__(
@@ -247,7 +260,12 @@ class MemoryWatchdog:
         unreaped: Callable[[], bool] = lambda: True,
         observer: TreeObserver | None = None,
     ) -> None:
-        """Watch *pid* against *limit* through *reader*, every *interval* seconds."""
+        """Watch *pid* against *limit* through *reader*, every *interval* seconds.
+
+        *observer*, when given, is told *pid* at once, before anything can fail or poll.
+        """
+        if observer is not None:
+            observer.pid = pid
         self._pid = pid
         self._unreaped = unreaped
         self._observer = observer
@@ -281,6 +299,17 @@ class MemoryWatchdog:
         if acquired:
             self._kill_lock.release()
         self._thread.join(timeout=STOP_JOIN_SECONDS)
+
+    @contextlib.contextmanager
+    def kills_held(self) -> Iterator[None]:
+        """Hold off every kill while the body runs: reap the child in here, not beside a kill.
+
+        A kill already under way is waited for first; one the watchdog wants meanwhile waits
+        for the body, then sees *unreaped* false if the body reaped. Keep the body short: a
+        breach is not acted on while it runs.
+        """
+        with self._kill_lock:
+            yield
 
     def _run(self) -> None:
         """Poll until stopped or breached; keep any exception for the caller's thread."""
@@ -365,6 +394,14 @@ def drain_watched(
     watchdog killed the tree it could no longer bound. Otherwise the drain's outcome stands.
     A watchdog that cannot start calls *abandon* (kill the tree and reap the child) first.
     *unreaped* and *observer* go to the watchdog (:class:`MemoryWatchdog`).
+
+    The one reap this cannot order after the watchdog's stop is the drain's own: a
+    ``communicate`` reaps the child inside itself, and holding the watchdog's kills around it
+    would leave a child that closed its pipes but runs on unbounded. So a breach kill already
+    under way as the child exits can outlast its reap. No later kill begins (*unreaped* turns
+    false), and the POSIX tree kill refuses a root pid that a stranger holds outside a group
+    of its own; only a stranger that both took the freed pid and leads a group under it
+    within that one kill would be reached.
     """
     watchdog = _start_watchdog(
         lambda: MemoryWatchdog(
@@ -382,19 +419,19 @@ def drain_watched(
         stdout, stderr = drain()
     except subprocess.TimeoutExpired as expired:
         watchdog.stop()
-        verdict = _verdict(watchdog, argv, limit, expired.output, expired.stderr)
-        if verdict is None:
+        outcome = verdict(watchdog, argv, limit, expired.output, expired.stderr)
+        if outcome is None:
             raise
-        raise verdict from watchdog.error
+        raise outcome from watchdog.error
     finally:
         watchdog.stop()
-    verdict = _verdict(watchdog, argv, limit, stdout, stderr)
-    if verdict is not None:
-        raise verdict from watchdog.error
+    outcome = verdict(watchdog, argv, limit, stdout, stderr)
+    if outcome is not None:
+        raise outcome from watchdog.error
     return stdout, stderr
 
 
-def _verdict(
+def verdict(
     watchdog: MemoryWatchdog,
     argv: Sequence[str],
     limit: int,

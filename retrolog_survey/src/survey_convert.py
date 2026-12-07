@@ -60,10 +60,19 @@ _TARGET_FORMAT = "docx"
 _TARGET_SUFFIX = ".docx"
 # The detail of a converter that exited 0 but wrote no output file.
 _NO_OUTPUT = "no output"
-# What a converter call can raise instead of returning: it ran past its timeout (the
-# whole process tree is killed first), or the program could not be started at all
-# (missing, not executable).
-_RUN_ERRORS = (subprocess.TimeoutExpired, OSError)
+# Memory ceiling for a .doc converter process tree on platforms where bounded_run
+# enforces it (macOS and Linux). Sized with headroom for LibreOffice headless converting
+# a real list with embedded images, while capping runaway allocations.
+CONVERTER_MEMORY_LIMIT = 2 * 1024 * 1024 * 1024
+# What a converter call can raise instead of returning: it ran past its timeout or
+# memory bound (the whole process tree is killed first), the memory watchdog could not
+# read the tree, or the program could not be started at all (missing, not executable).
+_RUN_ERRORS = (
+    subprocess.TimeoutExpired,
+    bounded_run.MemoryLimitExceeded,
+    bounded_run.MemoryWatchFailed,
+    OSError,
+)
 
 
 @dataclass(frozen=True)
@@ -263,13 +272,28 @@ def compare_converters(
     return textutil, _run_converter(job, "libreoffice", partial(_soffice_argv, soffice))
 
 
+def converter_memory_limit(platform: str = sys.platform) -> int | None:
+    """The converter memory bound on ``platform``, or None on Windows.
+
+    ``bounded_run`` enforces ``memory_limit=`` on macOS and Linux, and refuses it on
+    Windows where LibreOffice also runs, so Windows runs with the timeout alone.
+    """
+    return None if platform == "win32" else CONVERTER_MEMORY_LIMIT
+
+
 def real_run(
     argv: Sequence[str], timeout: float
 ) -> int:  # pragma: no cover - live seam
     """Run a converter for real, discarding its output, and return its exit code.
 
     Raises ``subprocess.TimeoutExpired`` once ``timeout`` passes, after killing the
-    converter's whole process tree. Not covered by the unit tests, which replace it
-    wholesale with a fake runner; the macOS live test exercises it against textutil.
+    converter's whole process tree, or ``bounded_run.MemoryLimitExceeded`` when the
+    tree passes ``CONVERTER_MEMORY_LIMIT`` on macOS or Linux. Not covered by the unit
+    tests, which replace it wholesale with a fake runner; the macOS live test exercises
+    it against textutil.
     """
-    return bounded_run.run_bounded_bytes(argv, timeout=timeout).returncode
+    limit = converter_memory_limit()
+    # Stress-tested on mutated .doc inputs where this tool is developed; that test is not shipped here.
+    return bounded_run.run_bounded_bytes(
+        argv, timeout=timeout, memory_limit=limit
+    ).returncode

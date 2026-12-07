@@ -489,6 +489,12 @@ class ParseAuthorTest(unittest.TestCase):
             self.assertEqual(name, name.strip())
             self.assertTrue(name)
 
+    def test_search_candidate_caps_author_names(self) -> None:
+        authors = [f"A{i}" for i in range(resolve_books.MAX_WORK_AUTHORS + 5)]
+        docs = [{"key": "/works/OL1W", "title": "T", "author_name": authors}]
+        (cand,) = resolve_books.parse_search({"docs": docs}, _STEPS[0])
+        self.assertEqual(len(cand.creator.split(" & ")), resolve_books.MAX_WORK_AUTHORS)
+
 
 if __name__ == "__main__":
     unittest.main()

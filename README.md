@@ -47,7 +47,7 @@ it. The shared libraries sit beside the tools: `stdio_utf8` (UTF-8 on
 each tool's own output streams), `help_formatter` (live defaults in `--help`),
 `bounded_run` (a subprocess timeout that holds when a converter leaves a grandchild
 running), and `bounded_fetch` (resolve's HTTPS fetch, bounded in size and time, and probe's
-HEAD request, which reports a redirect instead of following it).
+request, which reports a redirect instead of following it and reads no body).
 `bounded_run` appends `stdio_utf8`'s folder for its own import as well. A fifth folder,
 `live_pid_guard`, is used only by `bounded_run`'s own tests, to clean up the processes
 they start; no tool imports it.
@@ -154,7 +154,7 @@ steps below tells you whether it can until step 9.
 The review page is a single local HTML file that any current browser opens. It sends
 nothing itself; its catalog links open TMDb or Open Library only when you follow one.
 Its own scripts have a separate test suite under `retrolog_review/page/`, run with
-Node.js through `retrolog_review/package.json`: in that folder, run
+Node.js through `retrolog_review/package.json`: in `retrolog_review/`, run
 `npm ci --ignore-scripts`, then `npm test` for the suite and `npm run check` for its
 formatting and lint checks.
 

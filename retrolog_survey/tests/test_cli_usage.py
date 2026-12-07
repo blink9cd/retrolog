@@ -82,6 +82,9 @@ class UsageTest(CliCase):
             ("--group-depth", "x"),
             ("--max-file-mb", "0"),
             ("--timeout", "0"),
+            ("--timeout", "nan"),
+            ("--timeout", "inf"),
+            ("--timeout", "3601"),
             ("--timeout", "soon"),
         ):
             with contextlib.redirect_stderr(io.StringIO()):
