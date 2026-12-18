@@ -144,6 +144,13 @@ class OverrideDetailsTest(RowsCase):
         self.assertEqual(self.fetch.calls, [])
         self.assertEqual(self.tmdb_titles(out[0]), ("", ""))
 
+    def test_skip_sends_nothing(self) -> None:
+        override = 'medium = "film"\ntitle = "Metropolis"\nskip = true'
+        out, _ = self.run_all([_film()], overrides_of(override))
+        self.assertEqual(self.fetch.calls, [])
+        self.assertEqual(self.status(out[0]), ("skipped", "", "", ""))
+        self.assertEqual(self.tmdb_titles(out[0]), ("", ""))
+
     def test_a_book_override_sends_nothing(self) -> None:
         override = f'medium = "book"\ntitle = "Moby Dick"\nisbn13 = "{ISBN}"'
         out, _ = self.run_all([input_row("Moby Dick")], overrides_of(override))

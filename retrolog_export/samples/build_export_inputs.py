@@ -201,6 +201,14 @@ _FILES: Mapping[str, list[dict[str, str]]] = {
             rating_raw="b",
             tmdb_id="1000013",
         ),
+        # skipped by overrides.toml: left out before cutoff, omit, and holds.
+        _row(
+            "Placeholder Film Fourteen",
+            _SEEN,
+            20,
+            date="2010-10-11",
+            resolve_status="skipped",
+        ),
     ],
     "film-2019.csv": [
         # Placeholder Film Eleven again, a rewatch before the cutoff: a second row of

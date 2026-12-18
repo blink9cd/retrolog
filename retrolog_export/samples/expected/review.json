@@ -15,6 +15,7 @@
     "rows-cut": 2,
     "rows-sent": 7,
     "same-date": 1,
+    "skipped": 1,
     "undated": 1,
     "unrated": 1,
     "watched-only": 1
@@ -74,6 +75,15 @@
         "2010/seen.txt:12"
       ],
       "title": "Placeholder Film Four"
+    },
+    {
+      "detail": "skipped by overrides.toml",
+      "error": false,
+      "kind": "skipped",
+      "rows": [
+        "2010/seen.txt:20"
+      ],
+      "title": "Placeholder Film Fourteen"
     },
     {
       "detail": "named in letterboxd.omit, so not sent; remove the entry to consider it again",

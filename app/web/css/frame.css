@@ -1,0 +1,114 @@
+/* The page frame around the workspace: the notice bar, the prompt shown
+   with no project open, and the sidebar's run dots. Colors are app.css's
+   custom properties, set there once per scheme; this file names none. */
+
+/* The notice bar: its kind picks the tint and the edge; the words keep the
+   page's text color, so their contrast is the page's on each tint. */
+.notice-region {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 8px var(--gap);
+}
+
+.settings-window .notice-region {
+  margin: 0;
+}
+
+.settings-window .notice {
+  margin: var(--gap) var(--gap) 0;
+}
+
+.notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-left-width: 4px;
+  border-radius: 4px;
+  background: var(--panel);
+}
+
+.notice-refusal {
+  border-color: var(--error);
+  background: var(--error-panel);
+}
+
+.notice-warning {
+  border-color: var(--warning);
+  background: var(--warning-panel);
+}
+
+.notice-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.notice-text p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.notice-headline {
+  font-weight: 600;
+}
+
+.notice-detail {
+  margin-top: 2px;
+  font-size: 12px;
+}
+
+.notice-action {
+  flex: none;
+  align-self: center;
+}
+
+.notice-dismiss {
+  padding: 0 6px;
+  border: none;
+  background: none;
+  color: inherit;
+  font-size: 18px;
+  line-height: 1;
+}
+
+/* With no project open, one prompt in the middle of the window. */
+.empty-prompt {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  min-height: 50vh;
+  padding: var(--gap);
+  text-align: center;
+}
+
+.empty-actions {
+  display: flex;
+  gap: 8px;
+}
+
+/* The dot before a run's state text: decorative, the text says the same. */
+.state-dot {
+  flex: none;
+  align-self: center;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--dot-none);
+}
+
+.state-dot[data-state="done"] {
+  background: var(--dot-done);
+}
+
+.state-dot[data-state="stale"],
+.state-dot[data-state="stopped"] {
+  background: var(--dot-stale);
+}
+
+.state-dot[data-state="failed"] {
+  background: var(--dot-failed);
+}

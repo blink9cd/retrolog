@@ -91,7 +91,7 @@ class OverrideEditionTest(RowsCase):
         self.assertEqual(self.fetch.calls, [_WORK_URL, _AUTHOR_URL])
 
     def test_an_isbn_alone_or_unresolvable_asks_nothing(self) -> None:
-        for answer in (f'isbn13 = "{ISBN}"', "unresolvable = true"):
+        for answer in (f'isbn13 = "{ISBN}"', "unresolvable = true", "skip = true"):
             with self.subTest(answer=answer):
                 override = f'medium = "book"\ntitle = "{_TITLE}"\n{answer}'
                 self.run_all([input_row(_TITLE)], overrides_of(override))

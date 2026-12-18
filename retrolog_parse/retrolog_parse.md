@@ -154,7 +154,7 @@ file), the line's text and a short detail.
 | `unplaced` | no | No rule dates the entry; it is in `<medium>-undated.csv`. | Add a `[[terms]]` block, an `earlier_words` or `later_words` word, or a folder pattern. |
 | `color-outlier` | no | A mark's color is near no rules color, or equally near two. The detail names the glyph and the color, such as `mark Wingdings/F06C in 3A7FD0`. | Add that color to `colors`, or widen `color_tolerance`. |
 | `shape-conflict` | no | A mark's glyph may not carry the rating its color gives. The color decided. The detail names the glyph, the color and that rating. | Check the line; correct that glyph's `[shapes]` entry or add an override. |
-| `unknown-code` | no | The letter code after the dash is not one the rules define; it stays in the title. | Add a `rating`, `unrated` or `title` override. |
+| `unknown-code` | no | The letter code after the dash is not one the rules define; it stays in the title. | Add a `rating`, `unrated`, or `title` override. |
 | `stray-mark` | no | An untitled mark stands beside this entry. | Check the line by eye. |
 | `no-color` | no | The entry's mark has no color to rate it by. The detail names its glyph. | Add a `rating` override. |
 | `heading-with-rating` | no | A line a heading pattern or a section word matched that also carries a mark or ends in a known code. It was read as a heading or section, and no row was written for it. | Narrow the heading pattern or the section word if the line is an entry; otherwise nothing. |

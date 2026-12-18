@@ -103,6 +103,15 @@ test("stored answers that fit are restored, and only they are stored again", () 
   assert.equal(field.value, "9780306406157");
 });
 
+test("a stored skip answer fits any entry and restores Skip", () => {
+  const storage = storageWith({
+    [FILM_TWO]: { skip: true },
+    [BOOK_ONE]: { skip: true },
+  });
+  const { document } = renderPage(review, sampleData(), storage);
+  assert.deepEqual(checkedValues(document).slice(0, 2), ["skip", "skip"]);
+});
+
 test("a dropped answer leaves storage on the next pick", () => {
   const storage = storageWith({ [FILM_TWO]: "keep" });
   const { document } = renderPage(review, sampleData(), storage);

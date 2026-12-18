@@ -156,5 +156,5 @@ class InterruptedLockTests(unittest.TestCase):
         self.assertNotIn(stream.pid, bounded_run.live_pids())
 
 
-if __name__ == "__main__":  # pragma: no cover - run by the gate's discovery
+if __name__ == "__main__":  # pragma: no cover - run by unittest discovery
     unittest.main()

@@ -132,15 +132,23 @@ test("the page loads nothing: no image, frame, font or extra script", () => {
   }
 });
 
-test("choices: candidates, a typed id, none, and Keep only for keep kinds", () => {
+test("choices: candidates, a typed id, none, skip, and Keep only for keep kinds", () => {
   const document = sample();
   const values = (index) =>
     [...section(document, index).querySelectorAll("input[type=radio]")].map(
       (radio) => radio.value,
     );
-  assert.deepEqual(values(0), ["candidate-0", "candidate-1", "typed", "none"]);
-  assert.deepEqual(values(1), ["typed", "none"]);
-  assert.deepEqual(values(2), ["keep", "candidate-0", "typed", "none"]);
+  assert.deepEqual(values(0), [
+    "candidate-0",
+    "candidate-1",
+    "typed",
+    "none",
+    "skip",
+  ]);
+  assert.deepEqual(values(1), ["typed", "none", "skip"]);
+  assert.deepEqual(values(2), ["keep", "candidate-0", "typed", "none", "skip"]);
+  const skipRadio = section(document, 0).querySelector('input[value="skip"]');
+  assert.equal(text(skipRadio.labels[0]), "Skip (do not import)");
 });
 
 test("keep kinds start on Keep; ambiguous and not-found start undecided", () => {
@@ -178,7 +186,7 @@ test("a re-searched entry is shown, offers Keep and starts on it", () => {
   const radios = [...only.querySelectorAll("input[type=radio]")];
   assert.deepEqual(
     radios.map((radio) => radio.value),
-    ["keep", "candidate-0", "typed", "none"],
+    ["keep", "candidate-0", "typed", "none", "skip"],
   );
   assert.equal(only.querySelector("input[type=radio]:checked").value, "keep");
   assert.equal(only.classList.contains("decided"), true);
@@ -208,7 +216,7 @@ test("a suspect-exact entry starts undecided, and its one candidate can be picke
   const radios = [...only.querySelectorAll("input[type=radio]")];
   assert.deepEqual(
     radios.map((radio) => radio.value),
-    ["candidate-0", "typed", "none"],
+    ["candidate-0", "typed", "none", "skip"],
   );
   assert.equal(only.querySelector("input[type=radio]:checked"), null);
   assert.equal(only.classList.contains("decided"), false);

@@ -140,6 +140,22 @@ class BuildOverridesTest(unittest.TestCase):
         self.assertEqual(only.title_key, parse_rows.title_key(BOOK_TITLE))
         self.assertEqual((only.file, only.line), ("2010/read.txt", 5))
 
+    def test_skip_writes_skip_true_for_film_and_book(self) -> None:
+        built = _build(
+            [
+                pick({"skip": True}),
+                pick({"skip": True}, title=BOOK_TITLE, medium="book"),
+            ]
+        )
+        self.assertIn("skip = true\n", built.toml)
+        loaded = resolve_overrides.load_overrides(built.toml.encode("utf-8"))
+        self.assertEqual(
+            [(e.medium, e.skip) for e in loaded], [("film", True), ("book", True)]
+        )
+        self.assertEqual(
+            (built.written, built.picked, built.kept, built.undecided), (2, 2, 0, 1)
+        )
+
     def test_one_title_in_two_entries_writes_only_the_picked_rows(self) -> None:
         """Regression: resolve groups by years too, so one title makes two entries.
 
@@ -296,7 +312,7 @@ class BuildOverridesTest(unittest.TestCase):
     def test_answer_shape_is_refused(self) -> None:
         shape = (
             'picks[0].answer: must be "keep" or an object with tmdb_id, ol_work '
-            "and/or isbn13, or unresolvable"
+            "and/or isbn13, unresolvable, or skip"
         )
         answers: tuple[object, ...] = (
             "maybe",
@@ -305,6 +321,8 @@ class BuildOverridesTest(unittest.TestCase):
             [],
             {},
             {"tmdb_id": "1", "unresolvable": True},
+            {"tmdb_id": "1", "skip": True},
+            {"unresolvable": True, "skip": True},
         )
         for answer in answers:
             with self.subTest(answer=answer):
@@ -331,6 +349,7 @@ class BuildOverridesTest(unittest.TestCase):
                 "must be a string of 1 to 10 digits with no leading zero",
             ),
             "unresolvable": ([False, "true", 1], "must be true"),
+            "skip": ([False, "true", 1], "must be true"),
         }
         book = {
             "ol_work": (
@@ -400,7 +419,7 @@ class BuildOverridesTest(unittest.TestCase):
                         st.just("keep"),
                         st.dictionaries(
                             st.sampled_from(
-                                ["tmdb_id", "ol_work", "isbn13", "unresolvable"]
+                                ["tmdb_id", "ol_work", "isbn13", "unresolvable", "skip"]
                             ),
                             st.one_of(
                                 st.booleans(),
@@ -456,13 +475,13 @@ class PageShapesTest(unittest.TestCase):
     def test_the_page_stores_only_the_answer_shapes_picks_accept(self) -> None:
         # A stored answer the page keeps must be one --mode overrides takes, so its
         # ID_SHAPES (sorted keys, comma-joined) are _ANSWER_SHAPES' id shapes; the
-        # page checks unresolvable on its own.
+        # page checks unresolvable and skip on their own.
         script = (_TOOL / "page" / "review_storage.js").read_text(encoding="utf-8")
         found = re.search(r"const ID_SHAPES = \[(.*)\];", script)
         assert found is not None
         page = set(re.findall(r'"([^"]*)"', found.group(1)))
         python = {",".join(sorted(shape)) for shape in review_picks._ANSWER_SHAPES}
-        self.assertEqual(page, python - {"unresolvable"})
+        self.assertEqual(page, python - {"unresolvable", "skip"})
 
 
 if __name__ == "__main__":

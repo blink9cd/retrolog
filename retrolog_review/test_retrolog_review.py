@@ -29,7 +29,7 @@ _SUITE_DIR = _HERE / "tests"
 # compare discovery against itself and pass for an empty suite.
 _MIN_TESTS_BY_FILE: dict[str, int] = {
     # The command line, end to end, with a stand-in page folder.
-    "test_review_cli.py": 26,
+    "test_review_cli.py": 27,
     # --append-to: the joining module (review_append), then the command line.
     "test_review_append.py": 11,
     "test_review_append_cli.py": 19,

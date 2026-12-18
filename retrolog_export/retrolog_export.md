@@ -285,7 +285,7 @@ entry names is left out, before any hold, and the film is listed `omitted`, so t
 final check and every later round stop reporting it. A film left out holds nothing
 back: it can neither hide a held film nor split a title.
 
-An entry is checked against every row read, the cut ones included, so moving the
+An entry is checked against every non-skipped row read, the cut ones included, so moving the
 cutoff never makes one stale; an entry that names no row (a typo, or a film gone from
 the lists) stops the run with exit `2`, since it would otherwise leave out nothing
 while the operator believes it does. Remove the entry to have the film considered
@@ -299,6 +299,7 @@ the order of this table:
 
 | Resolve status | What is sent | Listed as |
 | --- | --- | --- |
+| `skipped` | Nothing: left out before cutoff, grouping, omit, and holds. | `skipped` |
 | any, when a `letterboxd.omit` entry names one of the film's rows | Nothing (see "The omit list"). | `omitted` |
 | `ambiguous`, `failed` | Nothing: the whole film is held back, an error, until resolve settles it. | `held-ambiguous`, `held-failed` |
 | any, when no title of the film has a letter or digit | Nothing: no account entry could match it, so every run would send it again. An error. | `held-no-title` |
@@ -448,6 +449,7 @@ entries, ordered by title and kind.
 | `held-split` | yes | One title is split between a film sent by `tmdbID` and a film with none, comparing list and TMDb titles, plain and folded; both halves are held, never merged, each with a detail saying which half it is. | Settle the title with a resolve override, rerun resolve, then this tool. |
 | `held-no-title` | yes | No title of the film has a letter or digit, so the account cannot be checked for it; nothing was sent. | Add it on Letterboxd by hand. |
 | `omitted` | no | A `letterboxd.omit` entry names the film, so it was not sent (see "The omit list"). | Nothing; remove the entry to have it considered again. |
+| `skipped` | no | A `skip = true` entry in `overrides.toml` excluded the row in resolve, so it was not sent and never blocks the export. | Nothing; remove the override and rerun resolve to consider it again. |
 | `on-service` | no | An earlier import sent the film: a matching `diary.csv` or `reviews.csv` row carries a `retrolog` tag, so it was not sent. The detail gives one of four answers: an exact match; an account entry with no year, matched by title alone; a row with no year, matched by title alone; or a `retrolog` diary entry of its title on a row's date, in any year, which the detail names. | Nothing; check the match when it was by title alone. |
 | `same-date` | no | The owner logged the film, and a matching `diary.csv` entry has this row's date: Letterboxd would update that entry rather than add one, so the row was not sent. Any other rows of the film are sent, listed `logged-no-stars`. The detail says so when the entry's year was one apart from the row's. | Nothing; the diary entry already records that watch. |
 | `logged-no-stars` | no | The owner logged the film (a diary entry, a rating, or a review, none tagged `retrolog`), so it was sent with an empty `Rating` to keep the rating on the account; its tags and review note still carry the lists' rating. The detail says so when the account's year was one apart from the row's. | Nothing; rerate it by hand if the lists' rating should win. |
@@ -761,12 +763,13 @@ below after it.
 
 A book run's review lists only the kinds a book can earn: never `same-date`,
 `logged-no-stars`, `watched-only`, or `override-unchecked`, which are Letterboxd's.
-`held-ambiguous`, `held-failed`, `held-no-title`, `omitted`, and `formula-cell` mean
-what they do for films; the others mean:
+`held-ambiguous`, `held-failed`, `omitted`, `skipped`, and
+`formula-cell` mean what they do for films; the others mean:
 
 | Kind | Error | Meaning | What the operator does |
 | --- | --- | --- | --- |
 | `held-split` | yes | One book's reads are keyed apart: they share a work key, or a title (its subtitle dropped or kept) and author, but not the ISBN-13 or work that keys a book (see "Goodreads books and their rows"). A shared title alone does not hold books whose full titles differ and that each carry a different work, such as two volumes of one collection. Every such book is held, never merged, since a second row would overwrite the first. | Give every read the same answer with title-only resolve overrides, one for each list title the reads carry, rerun resolve, then this tool. If the books are in fact different, name one in `[[goodreads.omit]]` instead and add it on Goodreads by hand; an entry cannot tell apart two books listed under one title and year. |
+| `held-no-title` | yes | No title of the book has a letter or digit, so the library export cannot be checked for it; nothing was sent. | Add it on Goodreads by hand. |
 | `on-service` | no | The library export lists the book as read, or rated or read on any shelf, so it was not sent. The detail says when the match was by title alone. | Nothing; check the match when it was by title alone. |
 | `remove-first` | no | Sent, though the library export has the book on another shelf, with no rating or read count; the detail names the shelf. Its row adds the tag `goodreads.shelf_tags` gives that shelf. | Remove it from Goodreads before the import (see "Books already on a shelf"). |
 | `by-title` | no | Sent by Title and Author, with no ISBN-13. | After the import, check that Goodreads matched the right edition. |

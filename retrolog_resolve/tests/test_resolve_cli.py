@@ -182,6 +182,14 @@ class CleanRunTest(_CliCase):
             ],
         )
 
+    def test_a_skip_override_writes_skipped_status_and_empty_ids(self) -> None:
+        overrides = self.overrides('medium = "film"\ntitle = "Metropolis"\nskip = true')
+        self.assertEqual(self.main("--overrides", overrides), EXIT_OK, self.stderr)
+        self.assertIn(",skipped,,,,,\n", self.read("film-2010.csv"))
+        self.assertIn("status skipped: 1", self.stdout)
+        self.assertIn("review override-applied: 1", self.stdout)
+        self.assertNotIn(_FILM_URL, self.fetch.calls)
+
     def test_the_token_and_contact_travel_only_in_their_headers(self) -> None:
         self.env[_CONTACT_ENV] = HTTP_CONTACT
         self.assertEqual(self.main(), EXIT_OK, self.stderr)

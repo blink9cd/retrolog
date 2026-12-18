@@ -1,0 +1,83 @@
+{
+  "id": "r-2",
+  "ok": true,
+  "reply": {
+    "schema": 1,
+    "action": "run-export",
+    "exit": 1,
+    "report": "films sent: 6\nrows sent: 7\nrows cut: 2\nfiles: 2\nreview held-ambiguous: 1\nreview held-failed: 1\nreview held-split: 2\nreview held-no-title: 1\nreview omitted: 1\nreview skipped: 1\nreview on-service: 1\nreview same-date: 1\nreview logged-no-stars: 1\nreview watched-only: 1\nreview override-unchecked: 1\nreview by-title: 1\nreview unrated: 1\nreview undated: 1\nreview formula-cell: 1\nretrolog_export.py: 5 error item(s); see review.md\n",
+    "warnings": [],
+    "result": {
+      "exit": 1,
+      "outcome": "written-with-items",
+      "kinds": {
+        "by-title": 1,
+        "files": 2,
+        "films-sent": 6,
+        "formula-cell": 1,
+        "held-ambiguous": 1,
+        "held-failed": 1,
+        "held-no-title": 1,
+        "held-split": 2,
+        "logged-no-stars": 1,
+        "omitted": 1,
+        "on-service": 1,
+        "override-unchecked": 1,
+        "rows-cut": 2,
+        "rows-sent": 7,
+        "same-date": 1,
+        "skipped": 1,
+        "undated": 1,
+        "unrated": 1,
+        "watched-only": 1
+      },
+      "held": 5,
+      "files": [
+        {
+          "name": "letterboxd-001.csv",
+          "rows": 4,
+          "sha256": "218327ff515790162cc338597ee2f4e9a26067a141a7ad0869d46d5ba5159626"
+        },
+        {
+          "name": "letterboxd-002.csv",
+          "rows": 3,
+          "sha256": "72c87cb52c770da0b1d084e758d5d1d3e99a8b84dcb458254d09cb7bb8b20c4f"
+        }
+      ],
+      "fingerprint": "1b6c0b0717592f1a2a27a821ae6f3ab38734db8df8610c12d7f723212ba08e0f",
+      "truncated": false,
+      "whole": null,
+      "round": "round-001",
+      "project": {
+        "schema": 1,
+        "lists": "lists",
+        "excludes": [],
+        "survey": {},
+        "resolve": {},
+        "export": {
+          "letterboxd": {
+            "account": "/accounts/export-letterboxd/account",
+            "rows_per_file": 4
+          }
+        },
+        "ticks": {},
+        "stages": {
+          "export-letterboxd": {
+            "outcome": "written-with-items",
+            "at": "2026-12-15T10:00:00Z",
+            "inputs": "c438d96cfa7dc4914fa75d0c7f6721a062f05341b9f6177abdcf156b4306042e"
+          }
+        }
+      },
+      "inputs": {
+        "rules.toml": "b6050b5564b46159adc2a5009d1ea0e71054a349372b3b378ef76e13993279a0",
+        "overrides.toml": null,
+        "export.toml": "c438d96cfa7dc4914fa75d0c7f6721a062f05341b9f6177abdcf156b4306042e"
+      },
+      "rounds": {
+        "letterboxd": ["round-001"],
+        "goodreads": []
+      }
+    }
+  }
+}

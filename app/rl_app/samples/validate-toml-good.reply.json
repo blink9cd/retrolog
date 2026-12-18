@@ -1,0 +1,1 @@
+{"schema": 1, "action": "validate-toml", "exit": 0, "report": "rules.toml is valid\n", "warnings": [], "result": {"ok": true, "error": null}}

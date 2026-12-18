@@ -1,6 +1,6 @@
 # retrolog_export review
 
-7 rows of 6 films sent in 2 files; 2 rows cut. 15 review items, 5 of them errors.
+7 rows of 6 films sent in 2 files; 2 rows cut. 16 review items, 5 of them errors.
 
 ## held-ambiguous (1, error)
 
@@ -32,6 +32,12 @@
 | Title | Rows | Detail |
 | --- | --- | --- |
 | Placeholder Film Seven | 2010/seen.txt:14 | named in letterboxd.omit, so not sent; remove the entry to consider it again |
+
+## skipped (1)
+
+| Title | Rows | Detail |
+| --- | --- | --- |
+| Placeholder Film Fourteen | 2010/seen.txt:20 | skipped by overrides.toml |
 
 ## on-service (1)
 

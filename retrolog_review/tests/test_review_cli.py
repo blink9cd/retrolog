@@ -67,6 +67,14 @@ class PageModeTest(CliCase):
             [e["title"] for e in data["entries"]], [FILM_TITLE, BOOK_TITLE]
         )
 
+    def test_page_creates_missing_parent_directories(self) -> None:
+        nested = self.base / "nested" / "review" / "page.html"
+        code, _, err = self.run_main(
+            "--mode", "page", "--review", str(self.review), "--out", str(nested)
+        )
+        self.assertEqual((code, err), (EXIT_OK, ""))
+        self.assertTrue(nested.is_file())
+
     def test_page_replaces_an_earlier_page(self) -> None:
         self.assertEqual(self.page()[0], EXIT_OK)
         written = self.base / "page.html"
@@ -226,10 +234,10 @@ class PageModeTest(CliCase):
         )
 
     def test_unwritable_out_is_a_usage_error(self) -> None:
-        out = str(self.base / "absent" / "page.html")
-        code, _, err = self.run_main(
-            "--mode", "page", "--review", str(self.review), "--out", out
-        )
+        with mock.patch.object(
+            retrolog_review, "write_atomic", side_effect=OSError("denied")
+        ):
+            code, _, err = self.page()
         self.assertEqual(code, EXIT_USAGE)
         self.assertTrue(err.startswith(f"{PROG}: could not write --out: "))
 
@@ -360,9 +368,25 @@ class OverridesModeTest(CliCase):
         self.assertEqual(self.out.read_text(encoding="utf-8"), "raced")
         self.assertEqual(list(self.base.glob(".*")), [])
 
-    def test_unwritable_out_is_a_usage_error(self) -> None:
-        self.out = self.base / "absent" / "overrides.toml"
+    def test_overrides_creates_missing_parent_directories(self) -> None:
+        self.out = self.base / "nested" / "out" / "overrides.toml"
         code, _, err = self.overrides()
+        self.assertEqual((code, err), (EXIT_OK, ""))
+        self.assertTrue(self.out.is_file())
+
+    def test_overrides_non_directory_parent_is_a_write_failure(self) -> None:
+        blocker = self.base / "blocker"
+        blocker.write_text("x", encoding="utf-8", newline="\n")
+        self.out = blocker / "overrides.toml"
+        code, _, err = self.overrides()
+        self.assertEqual(code, EXIT_USAGE)
+        self.assertTrue(err.startswith(f"{PROG}: could not write --out: "), err)
+
+    def test_unwritable_out_is_a_usage_error(self) -> None:
+        with mock.patch.object(
+            retrolog_review, "write_new", side_effect=OSError("denied")
+        ):
+            code, _, err = self.overrides()
         self.assertEqual(code, EXIT_USAGE)
         self.assertTrue(err.startswith(f"{PROG}: could not write --out: "))
 

@@ -1,0 +1,57 @@
+{
+  "id": "r-3",
+  "ok": true,
+  "reply": {
+    "schema": 1,
+    "action": "check-handover",
+    "exit": 0,
+    "report": "",
+    "warnings": [],
+    "result": {
+      "ready": false,
+      "handed_over": null,
+      "gates": [
+        {
+          "id": "G1",
+          "state": "pass"
+        },
+        {
+          "id": "G2",
+          "state": "pass"
+        },
+        {
+          "id": "G3",
+          "state": "pass"
+        },
+        {
+          "id": "G4",
+          "state": "todo",
+          "reason": "tick needed for this account export",
+          "tick": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        {
+          "id": "G5",
+          "state": "todo",
+          "reason": "tick needed: import the test film and check its diary entry shows no stars",
+          "tick": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        }
+      ],
+      "summary": {
+        "service": "letterboxd",
+        "files": [
+          {
+            "name": "letterboxd-001.csv",
+            "rows": 4
+          },
+          {
+            "name": "letterboxd-002.csv",
+            "rows": 3
+          }
+        ],
+        "rows": 7,
+        "truncated": false,
+        "whole": null
+      }
+    }
+  }
+}

@@ -41,6 +41,7 @@ review held-failed: 1
 review held-split: 2
 review held-no-title: 1
 review omitted: 1
+review skipped: 1
 review on-service: 1
 review same-date: 1
 review logged-no-stars: 1
@@ -99,6 +100,7 @@ is on no account file, and is sent as it is.
 | `Placeholder Film Twelve`, 2010 and 2019 | Logged by the owner: in `ratings.csv`, and in `diary.csv` with no `retrolog` tag. Its 2010 row shares that diary entry's date, so it is not sent: a `same-date` entry. Its 2019 row is sent with an empty `Rating`, a `logged-no-stars` entry, still carrying its rating tag, `retrolog-high`, and the review's rating sentence; with its first row gone, it is the last film sent. |
 | `Placeholder Film Thirteen` | Imported before: its `diary.csv` entry carries a `retrolog` tag, so it is not sent, even though `ratings.csv` lists it too: an `on-service` entry. |
 | `Placeholder Film Seven` | An `unresolvable` override, which would be sent by title and year; the config's omit list names it, so it is not sent: an `omitted` entry. |
+| `Placeholder Film Fourteen` | A `skipped` override from `overrides.toml`: left out before cutoff, grouping, omit, and holds, and listed as a `skipped` entry. |
 | `Placeholder Film Eight`, twice | One title split between a row with a tmdbID and a `not-found` row: both held, two `held-split` errors. |
 | `???` | A title with no letter or digit: held, a `held-no-title` error. |
 | `Placeholder Film Nine`, `Placeholder Film Ten` | The row the cutoff names and the one after it: both cut. |

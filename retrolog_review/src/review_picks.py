@@ -3,8 +3,8 @@
 ``build_overrides`` reads ``picks.json``'s bytes against the checked review: the
 digest must be the review's, each pick must name one decidable entry by its medium,
 title, and rows together, no entry may be picked twice, and each answer must be one of
-the page's (``"keep"``, a ``tmdb_id``, an ``ol_work`` and/or ``isbn13``, or
-``unresolvable``). Every pick other than keep becomes one line override per row its
+the page's (``"keep"``, a ``tmdb_id``, an ``ol_work`` and/or ``isbn13``,
+``unresolvable``, or ``skip``). Every pick other than keep becomes one line override per row its
 entry lists, naming the row's ``file`` and ``line``: a title-only override would also
 move the title's rows resolve settled on its own, which the review never showed. The tables are rendered as TOML and then checked by retrolog_resolve's
 own ``load_overrides``, so a file this module returns is one resolve accepts.
@@ -47,15 +47,17 @@ _ANSWER_SHAPES = frozenset(
         frozenset({"isbn13"}),
         frozenset({"ol_work", "isbn13"}),
         frozenset({"unresolvable"}),
+        frozenset({"skip"}),
     }
 )
-_ANSWER_KEYS = frozenset({"tmdb_id", "ol_work", "isbn13", "unresolvable"})
+_ANSWER_KEYS = frozenset({"tmdb_id", "ol_work", "isbn13", "unresolvable", "skip"})
 # The order an answer's keys are written in.
-_WRITE_ORDER = ("ol_work", "isbn13", "tmdb_id", "unresolvable")
+_WRITE_ORDER = ("ol_work", "isbn13", "tmdb_id", "unresolvable", "skip")
 _SHAPE_RULE = (
-    'must be "keep" or an object with tmdb_id, ol_work and/or isbn13, or unresolvable'
+    'must be "keep" or an object with tmdb_id, ol_work and/or isbn13, unresolvable, '
+    "or skip"
 )
-# The medium each id key belongs to; unresolvable belongs to either.
+# The medium each id key belongs to; unresolvable and skip belong to either.
 _KEY_MEDIUM: Mapping[str, str] = {
     "tmdb_id": "film",
     "ol_work": "book",
@@ -73,7 +75,7 @@ _SHORT_ESCAPES: Mapping[str, str] = {
 }
 _DELETE = "\x7f"
 _FIRST_PRINTABLE = " "
-# An answer as written: each key to its string value, or True for unresolvable.
+# An answer as written: each key to its string value, or True for unresolvable/skip.
 Answer = Mapping[str, str | bool]
 
 
@@ -134,7 +136,7 @@ def _keys(
 
 def _id_value(where: str, key: str, value: object) -> str | bool:
     """One answer key's value, checked against what that key takes."""
-    if key == "unresolvable":
+    if key in ("unresolvable", "skip"):
         if value is not True:
             raise PicksError(f"{where}: must be true")
         return True

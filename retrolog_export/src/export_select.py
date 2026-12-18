@@ -56,6 +56,7 @@ REVIEW_KINDS = (
     "held-split",
     "held-no-title",
     "omitted",
+    "skipped",
     "on-service",
     "same-date",
     "logged-no-stars",
@@ -81,8 +82,11 @@ BOOK_KINDS = frozenset(
 # The kinds only a film earns: the account classes are export_letterboxd_select's,
 # and override-unchecked is sent_entries'. A book's holds grow only from the kinds a
 # book is held under, so none reaches it.
+# The kind of a film the account already logged, sent without stars: the test run's
+# film is one, and a caller importing a round with any may ask for that test first.
+LOGGED_NO_STARS = "logged-no-stars"
 FILM_KINDS = frozenset(
-    {"same-date", "logged-no-stars", "watched-only", "override-unchecked"}
+    {"same-date", LOGGED_NO_STARS, "watched-only", "override-unchecked"}
 )
 # The kinds that make the run's exit code 1: the rest of the films are still sent.
 ERROR_KINDS = frozenset(
@@ -97,6 +101,7 @@ _DETAILS = {
     "held-failed": "resolve could not look it up; run resolve again",
     "held-no-title": "its title has no letter or digit, so the account cannot be "
     "checked for it; add it by hand",
+    "skipped": "skipped by overrides.toml",
     "on-service": ON_SERVICE,
     "same-date": "a diary entry on the account has this date; Letterboxd would update "
     "it rather than add one, so this row is not sent",
@@ -362,6 +367,17 @@ def held_films[C, A](
     return holds
 
 
+def _skipped_entry(row: ResolvedRow) -> ReviewEntry:
+    """A ``skipped`` review entry for one row skipped by overrides.toml."""
+    return ReviewEntry(
+        kind="skipped",
+        title=row.title,
+        rows=(row.where,),
+        detail=_DETAILS["skipped"],
+        error=False,
+    )
+
+
 # fuzz-target
 def select[C, A](
     rows: Sequence[ResolvedRow],
@@ -381,19 +397,22 @@ def select[C, A](
     spec's table, before deciding anything when the cutoff names no dated row with
     its title.
     """
-    kept, cut = apply_cutoff(rows, cutoff, where=f"{spec.name}.cutoff")
+    skipped = [row for row in rows if row.status == "skipped"]
+    active = [row for row in rows if row.status != "skipped"]
+    kept, cut = apply_cutoff(active, cutoff, where=f"{spec.name}.cutoff")
     grouped = group_films(kept, spec.item_key)
-    # Named from every row read, the cut ones included, as check_omit accepts an
-    # entry: an entry whose only named row was cut still leaves out its film's kept
-    # rows, so moving the cutoff never turns an entry into one that omits nothing.
+    # Named from every non-skipped row read, the cut ones included, as check_omit
+    # accepts an entry: an entry whose only named row was cut still leaves out its
+    # film's kept rows, so moving the cutoff never turns an entry into one that omits
+    # nothing.
     left_out = {
-        spec.item_key(row) for row in rows if any(entry.names(row) for entry in omit)
+        spec.item_key(row) for row in active if any(entry.names(row) for entry in omit)
     }
     # An omitted film is never sent, so it can hide no held film, nor split a title.
     free = [film for film in grouped if film.key not in left_out]
     holds = held_films(free, spec, config, account)
     films: list[Film] = []
-    review: list[ReviewEntry] = []
+    review: list[ReviewEntry] = [_skipped_entry(row) for row in skipped]
     for film in grouped:
         if film.key in left_out:
             review.append(review_entry(film, "omitted", _OMITTED.format(spec.name)))

@@ -11,3 +11,5 @@ htmlcov/
 # No trailing slash: a node_modules that is a symlink (an install linked in from
 # elsewhere) is a file to git, and "node_modules/" matches only a directory.
 node_modules
+build/
+retrolog.egg-info/

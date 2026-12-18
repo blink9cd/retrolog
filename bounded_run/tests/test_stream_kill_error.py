@@ -78,5 +78,5 @@ class EarlyLeaveKillErrorTests(unittest.TestCase):
         self.assertIsNotNone(stream.returncode)
 
 
-if __name__ == "__main__":  # pragma: no cover - run by the gate's discovery
+if __name__ == "__main__":  # pragma: no cover - run by unittest discovery
     unittest.main()

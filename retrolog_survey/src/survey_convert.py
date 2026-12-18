@@ -259,8 +259,8 @@ def compare_converters(
     results come back in a fixed order, textutil then LibreOffice; LibreOffice's is
     ``absent`` when ``soffice`` is None.
 
-    ``workdir`` belongs to the caller, who creates it and removes it afterwards: it
-    holds the copy, both outputs and LibreOffice's private profile. It may be reused;
+    ``workdir`` belongs to the caller, who creates it and removes it afterward: it
+    holds the copy, both outputs, and LibreOffice's private profile. It may be reused;
     each converter's expected output is removed before that converter runs.
     """
     copy = _fresh_dir(workdir / "in") / src.name

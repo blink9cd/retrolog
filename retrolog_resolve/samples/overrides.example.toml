@@ -14,6 +14,7 @@
 #                        (a book may give isbn13 and ol_work together)
 #   tmdb_id = "..."      a film's TMDb id: 1 to 10 digits, no leading zero
 #   unresolvable = true  no id: the title is exported alone
+#   skip = true          do not look up or import this row
 #
 # An unknown key, a missing one, or an id the medium cannot take stops the run before
 # anything is looked up, with a message naming the key.
@@ -47,3 +48,10 @@ tmdb_id = "1000002"
 medium = "book"
 title = "Placeholder Book One"
 unresolvable = true
+
+# To leave a row out of lookup and import completely (for example, a note or a non-film
+# row), set skip = true:
+# [[overrides]]
+# medium = "film"
+# title = "Placeholder Film Two"
+# skip = true

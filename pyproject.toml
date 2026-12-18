@@ -1,6 +1,12 @@
+[build-system]
+# 77 is the first setuptools to accept the SPDX `license` string in [project] (PEP 639).
+# Bounded below 85: verified with setuptools 84.
+requires = ["setuptools>=77,<85"]
+build-backend = "setuptools.build_meta"
+
 [project]
 name = "retrolog"
-version = "0.3.1"
+version = "0.4.0"
 description = "Turn a folder of old .txt, .doc and .docx media lists into files Letterboxd and Goodreads can import"
 readme = "README.md"
 license = "AGPL-3.0-or-later"
@@ -20,6 +26,11 @@ dependencies = ["python-docx==1.2.0", "lxml==6.1.2"]
 # requirement strings on their own, before the project itself, would otherwise run them
 # without either.
 test = ["hypothesis==6.165.10", "python-docx==1.2.0", "lxml==6.1.2"]
+
+[tool.setuptools]
+# Deliberately empty. Each tool runs directly from the clone; installing this
+# distribution installs its pinned dependencies and metadata, never code.
+packages = []
 
 [tool.ruff]
 target-version = "py312"
@@ -58,11 +69,35 @@ mypy_path = [
   "$MYPY_CONFIG_FILE_DIR/live_pid_guard",
   "$MYPY_CONFIG_FILE_DIR/retrolog_survey/src",
   "$MYPY_CONFIG_FILE_DIR/retrolog_parse/src",
+  "$MYPY_CONFIG_FILE_DIR/retrolog_resolve",
   "$MYPY_CONFIG_FILE_DIR/retrolog_resolve/src",
   "$MYPY_CONFIG_FILE_DIR/retrolog_export/src",
   "$MYPY_CONFIG_FILE_DIR/retrolog_review/src",
   "$MYPY_CONFIG_FILE_DIR/retrolog_restore/src",
   "$MYPY_CONFIG_FILE_DIR/retrolog_probe/src",
+  "$MYPY_CONFIG_FILE_DIR/app/rl_app/src",
+  "$MYPY_CONFIG_FILE_DIR/page_app_kit",
+  "$MYPY_CONFIG_FILE_DIR/page_app_kit/src",
+  "$MYPY_CONFIG_FILE_DIR/page_app_kit/tests",
+  "$MYPY_CONFIG_FILE_DIR/atomic_write",
+  "$MYPY_CONFIG_FILE_DIR/signed_app",
+  "$MYPY_CONFIG_FILE_DIR/signed_app/src",
+  "$MYPY_CONFIG_FILE_DIR/signed_app/tests",
+  "$MYPY_CONFIG_FILE_DIR/launchd_agent",
+  "$MYPY_CONFIG_FILE_DIR/launchd_agent/src",
+  "$MYPY_CONFIG_FILE_DIR/os_schedule_gen",
+  "$MYPY_CONFIG_FILE_DIR/os_schedule_gen/src",
+  "$MYPY_CONFIG_FILE_DIR/inkscape_locate",
+  "$MYPY_CONFIG_FILE_DIR/swift_gate/src",
+  "$MYPY_CONFIG_FILE_DIR/pyproject_config",
+  "$MYPY_CONFIG_FILE_DIR/venv_prune",
+  "$MYPY_CONFIG_FILE_DIR/nested_checkout",
+  "$MYPY_CONFIG_FILE_DIR/tool_subdirs",
+  "$MYPY_CONFIG_FILE_DIR/menubar_kit",
+  "$MYPY_CONFIG_FILE_DIR/menubar_kit/src",
+  "$MYPY_CONFIG_FILE_DIR/menubar_kit/tests",
+  "$MYPY_CONFIG_FILE_DIR/loopback_site",
+  "$MYPY_CONFIG_FILE_DIR/loopback_site/src",
   # Each tool's sample builder, which that tool's CLI tests import to check the committed
   # sample. The samples/ folders are not type-checked on their own, so each builder is
   # checked through that import. Each builder has its own name, so no two share a module
@@ -82,6 +117,25 @@ mypy_path = [
 [[tool.mypy.overrides]]
 module = ["lxml.*"]
 ignore_missing_imports = true
+
+# The Dock app's Swift package and the kit's are gated by swift_gate, which ships here: run
+# python swift_gate/swift_gate.py --path page_app_kit/app and --path menubar_kit/swift on
+# macOS. It reads this table from the nearest pyproject.toml.
+[tool.swift_gate]
+# The one macOS deployment floor both packages declare, exactly.
+macos_floor = "14"
+# The real-host seams, relative to this file's directory. They hold no logic a test could
+# reach, so they stay out of the region-coverage bar, and live tests prove them instead.
+exclude = [
+  # The page app's live layer (the window and its web view, the menus, the panels, the
+  # request files, and the runner) and its executable; PageAppLiveTests proves their
+  # process, file, and WebKit boundaries.
+  "page_app_kit/app/Sources/PageAppLive",
+  "page_app_kit/app/Sources/page-app",
+  # The kit's views: its SwiftUI rows, mark drawing, and menu actions, and its process,
+  # file-watch, clock, and window seams; MenubarKitViewsSmokeTests proves the live seams.
+  "menubar_kit/swift/Sources/MenubarKitViews",
+]
 
 # --- The test-results cache's environment list. ---
 #

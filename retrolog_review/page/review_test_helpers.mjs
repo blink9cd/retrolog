@@ -1,6 +1,6 @@
 // Shared scaffolding for the review page suites.
 //
-// review_storage.js and review.js are classic scripts with no exports, so
+// review_storage.js, review_view.js and review.js are classic scripts with no exports, so
 // they are run here the way a browser runs them: compiled as scripts, in page
 // order, each under its own file name so node's coverage counts it as itself.
 // review.js's namespace is then read off the global object. In node there is
@@ -17,8 +17,8 @@ import { JSDOM } from "jsdom";
 
 const PAGE_DIR = dirname(fileURLToPath(import.meta.url));
 // The page's scripts, in the order retrolog_review inlines them.
-const SCRIPT_PATHS = ["review_storage.js", "review.js"].map((name) =>
-  join(PAGE_DIR, name),
+const SCRIPT_PATHS = ["review_storage.js", "review_view.js", "review.js"].map(
+  (name) => join(PAGE_DIR, name),
 );
 export const TEMPLATE_PATH = join(PAGE_DIR, "review.html");
 // What the page writer inlines: every script, in order, joined by a newline.

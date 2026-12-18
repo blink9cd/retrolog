@@ -72,6 +72,18 @@ test("a book candidate stores its work and ISBN; Keep and None store theirs", ()
   assert.equal(checkedValue(reloaded, 4), "none");
 });
 
+test("choosing Skip stores { skip: true } and restores on reload", () => {
+  const storage = memoryStorage();
+  const { document } = renderPage(review, sampleData(), storage);
+  choose(document, 0, "skip");
+  assert.deepEqual(stored(storage), {
+    "film\u0000Placeholder Film Two\u00002010/seen.txt:4": { skip: true },
+  });
+  assert.equal(section(document, 0).classList.contains("decided"), true);
+  const reloaded = renderPage(review, sampleData(), storage).document;
+  assert.equal(checkedValue(reloaded, 0), "skip");
+});
+
 test("a valid typed id is stored and restored into its field", () => {
   const storage = memoryStorage();
   const { document } = renderPage(review, sampleData(), storage);

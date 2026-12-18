@@ -1,0 +1,444 @@
+/* The Retrolog page. Light and dark follow the system; every color is a
+   custom property set once per scheme, so a rule below never names a color of
+   its own. The layout fits the app window's minimum size (820 by 600). */
+
+:root {
+  color-scheme: light dark;
+  --page: #fbfaf7;
+  --text: #1f1d1a;
+  --muted: #57534c;
+  --panel: #fff;
+  --line: #8a857c;
+  --accent: #1d5fa8;
+  --current: #e4ecf6;
+  --error: #a3261b;
+  --error-panel: #fbe9e6;
+  --stale: #7a4d00;
+  --warning: #8a5a00;
+  --warning-panel: #fdf3dc;
+  --dot-none: #8a857c;
+  --dot-done: #2e7d32;
+  --dot-stale: #c7880a;
+  --dot-failed: #c62828;
+  --nav: 210px;
+  --gap: 16px;
+  --mono: ui-monospace, "SF Mono", menlo, monospace;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --page: #1c1b19;
+    --text: #ece9e3;
+    --muted: #bdb8ae;
+    --panel: #262522;
+    --line: #8d877d;
+    --accent: #8cb8f0;
+    --current: #2c3a4d;
+    --error: #ff8a7a;
+    --error-panel: #3a2421;
+    --stale: #f2c94c;
+    --warning: #f2c94c;
+    --warning-panel: #3a3221;
+    --dot-none: #8d877d;
+    --dot-done: #6fcf7b;
+    --dot-stale: #f2c94c;
+    --dot-failed: #ff8a7a;
+  }
+}
+
+/* An element hidden by the page stays hidden whatever display a class sets. */
+[hidden] {
+  display: none !important;
+}
+
+body {
+  margin: 0;
+  background: var(--page);
+  color: var(--text);
+  font:
+    14px/1.4 system-ui,
+    -apple-system,
+    sans-serif;
+}
+
+h1,
+h2,
+h3,
+h4 {
+  margin: 0 0 8px;
+  line-height: 1.2;
+}
+
+h1 {
+  font-size: 18px;
+}
+
+h2 {
+  font-size: 16px;
+}
+
+h3 {
+  margin-top: var(--gap);
+  font-size: 14px;
+}
+
+h4 {
+  margin-top: 8px;
+  font-size: 13px;
+}
+
+button {
+  font: inherit;
+}
+
+code,
+pre,
+textarea {
+  font-family: var(--mono);
+  font-size: 12px;
+}
+
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 10px var(--gap);
+  border-bottom: 1px solid var(--line);
+}
+
+.app-title {
+  margin: 0 8px 0 0;
+}
+
+.project-name {
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.problem {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  margin: 0 var(--gap) 8px;
+  padding: 8px 12px;
+  border: 1px solid var(--error);
+  background: var(--error-panel);
+}
+
+.problem p {
+  flex: 1;
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.workspace {
+  display: grid;
+  grid-template-columns: var(--nav) minmax(0, 1fr);
+  gap: var(--gap);
+  padding: 0 var(--gap) var(--gap);
+}
+
+.workspace[inert] {
+  opacity: 0.55;
+}
+
+.stages {
+  align-self: start;
+}
+
+.nav-heading {
+  margin: 14px 0 4px;
+  font-size: 12px;
+  color: var(--muted);
+  text-transform: uppercase;
+}
+
+.stage-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.stage-list button {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 6px;
+  box-sizing: border-box;
+  width: 100%;
+  margin: 2px 0;
+  padding: 5px 8px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: none;
+  color: inherit;
+  text-align: left;
+}
+
+.stage-list button[aria-current] {
+  border-color: var(--accent);
+  background: var(--current);
+}
+
+.stage-name {
+  flex: 1 0 100%;
+}
+
+.stage-state,
+.stage-counts,
+.stale-mark {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.stale-mark {
+  font-weight: 600;
+  color: var(--stale);
+}
+
+.views {
+  min-width: 0;
+}
+
+.views section {
+  padding: 12px var(--gap);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--panel);
+}
+
+.facts {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 6px 12px;
+  margin: 0 0 12px;
+}
+
+.facts dt {
+  color: var(--muted);
+}
+
+.facts dd {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+}
+
+.facts code,
+.command-text {
+  overflow-wrap: anywhere;
+}
+
+label {
+  display: block;
+  margin-bottom: 4px;
+}
+
+.excludes {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  margin-bottom: 8px;
+}
+
+.hint {
+  color: var(--muted);
+}
+
+.message {
+  min-height: 1.4em;
+  margin: 6px 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.refusal {
+  color: var(--error);
+}
+
+.code-block {
+  max-height: 320px;
+  margin: 0 0 8px;
+  padding: 8px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  white-space: pre;
+}
+
+.settings-view {
+  max-width: 720px;
+  margin: 0 auto var(--gap);
+  padding: 12px var(--gap) var(--gap);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--panel);
+}
+
+.settings-window .settings-view {
+  box-sizing: border-box;
+  max-width: none;
+  margin: 0;
+  padding: var(--gap);
+  border: 0;
+  border-radius: 0;
+  background: var(--page);
+}
+
+.settings-window .problem {
+  margin: var(--gap) var(--gap) 0;
+}
+
+.settings-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--line);
+}
+
+.settings-header h2 {
+  margin: 0;
+}
+
+.config-files {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.config-file-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.config-file-name {
+  min-width: 11em;
+}
+
+.config-file-actions {
+  display: flex;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.button-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.elapsed {
+  min-width: 3em;
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.label {
+  color: var(--muted);
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+th,
+td {
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  vertical-align: top;
+}
+
+.counts {
+  padding-left: 18px;
+}
+
+.token-box,
+.toml-error-box,
+.reveal-line {
+  margin: 8px 0;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+}
+
+.toml-error-box {
+  border-color: var(--error);
+  background: var(--error-panel);
+}
+
+.reveal-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.reveal-line p,
+.toml-error-box p,
+.token-box p {
+  margin: 0 0 6px;
+  overflow-wrap: anywhere;
+}
+
+/* The review pane: the review tool's own entries, drawn into the pane. */
+.entries .entry {
+  margin: 8px 0;
+  padding: 8px 12px;
+}
+
+.entries .entry.decided {
+  border-color: var(--accent);
+}
+
+.entries h2 {
+  margin: 0 0 4px;
+  font-size: 15px;
+}
+
+.entries fieldset {
+  border: 1px solid var(--line);
+  border-radius: 4px;
+}
+
+/* A catalog link as text: the app's window opens no link, so the URL is
+   shown to select or copy. */
+.entries .catalog-url {
+  margin: 0 8px;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+.toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.round-name {
+  width: 10em;
+  font-family: var(--mono);
+}
+
+.tool-lines {
+  margin: 12px 0;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+}
+
+#handover-gates td .hint {
+  margin: 2px 0 0;
+}

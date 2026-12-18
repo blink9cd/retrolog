@@ -124,7 +124,7 @@ The character scan runs on the raw string, before the parse, and that order is t
 point. Parsing is not filtering: `urlsplit` silently strips tab, carriage return and line
 feed, so a URL smuggling a header break (or one with a tab spliced into the scheme) parses
 perfectly clean, and it never looks at a NUL, an escape or a zero-width mark at all.
-Scanning afterwards would therefore accept all of them. It scans the characters that are
+Scanning afterward would therefore accept all of them. It scans the characters that are
 actually present, so a percent-ESCAPED space or control character is ordinary URL text and
 survives, because refusing that would reject legitimate URLs.
 

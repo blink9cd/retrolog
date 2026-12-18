@@ -71,6 +71,9 @@ MEMBER_LIMIT = 32 * 1024 * 1024
 # and Letterboxd's other files (likes, lists, the deleted folder) are small, so eight
 # times the cap leaves room for any real export while refusing a file no export is.
 ARCHIVE_LIMIT = 8 * MEMBER_LIMIT
+# Cumulative uncompressed bytes read across all requested zip members, bounding total
+# expansion even when multiple files or duplicate entries are present.
+TOTAL_LIMIT = ARCHIVE_LIMIT
 # The most members an account zip may hold. A real export holds a few dozen files,
 # one per list among them; ten thousand leaves room for an account with thousands of
 # lists, and stops an archive from making zipfile build an entry for millions.
@@ -318,21 +321,38 @@ def _member_texts(
     archive: zipfile.ZipFile, names: Sequence[str], option: str
 ) -> dict[str, bytes]:
     """``_zip_texts``' reading of an opened archive, its member count checked first."""
-    found: dict[str, bytes] = {}
     infos = archive.infolist()
     if len(infos) > MAX_MEMBERS:
         raise AccountError(f"{option}: holds more than {MAX_MEMBERS} files")
+    wanted = frozenset(names)
+    # Keep only the final ZipInfo per requested filename (matching ZipFile.getinfo),
+    # so duplicate entries cannot amplify decompression work.
+    selected: dict[str, zipfile.ZipInfo] = {}
     for info in infos:
-        if info.filename not in names:
-            continue  # a member not asked for, a directory entry or another file
+        if info.filename in wanted:
+            selected[info.filename] = info
+    found: dict[str, bytes] = {}
+    total = 0
+    for name, info in selected.items():
         if info.file_size > MEMBER_LIMIT:
-            raise AccountError(f"{info.filename}: larger than {MEMBER_LIMIT} bytes")
+            raise AccountError(f"{name}: larger than {MEMBER_LIMIT} bytes")
         if info.compress_type not in _READ_METHODS:
+            raise AccountError(f"{name}: compressed with an unsupported method")
+        remaining = TOTAL_LIMIT - total
+        if info.file_size > remaining:
             raise AccountError(
-                f"{info.filename}: compressed with an unsupported method"
+                f"{option}: uncompressed files exceed {TOTAL_LIMIT} bytes"
             )
         with archive.open(info) as member:
-            found[info.filename] = member.read(MEMBER_LIMIT + 1)
+            data = member.read(min(MEMBER_LIMIT, remaining) + 1)
+        if len(data) > MEMBER_LIMIT:
+            raise AccountError(f"{name}: larger than {MEMBER_LIMIT} bytes")
+        total += len(data)
+        if total > TOTAL_LIMIT:
+            raise AccountError(
+                f"{option}: uncompressed files exceed {TOTAL_LIMIT} bytes"
+            )
+        found[name] = data
     return found
 
 

@@ -156,6 +156,28 @@ class CleanRunTest(_CliCase):
         self.assertIn("rows cut: 1", self.stdout)
         self.assertNotIn("Metropolis", self.read("letterboxd-001.csv"))
 
+    def test_a_skipped_row_with_an_unconfigured_rating_is_skipped_and_exits_0(
+        self,
+    ) -> None:
+        rows = [
+            resolved_row(title="Metropolis", year="1927", tmdb_id="19"),
+            resolved_row(
+                title="Skipped Note",
+                year="",
+                rating_raw="unconfigured",
+                resolve_status="skipped",
+                tmdb_id="",
+                tmdb_title="",
+                tmdb_original_title="",
+                source_line="2",
+            ),
+        ]
+        self.write_rows(rows)
+        self.assertEqual(self.main(), EXIT_OK, self.stderr)
+        self.assertIn("films sent: 1", self.stdout)
+        self.assertIn("review skipped: 1", self.stdout)
+        self.assertNotIn("Skipped Note", self.read("letterboxd-001.csv"))
+
     def test_the_timeout_reaches_the_git_check(self) -> None:
         seen: list[float] = []
 

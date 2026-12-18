@@ -134,5 +134,5 @@ class ReapOrderTests(unittest.TestCase):
         self._assert_guarded_reap()
 
 
-if __name__ == "__main__":  # pragma: no cover - run by the gate's discovery
+if __name__ == "__main__":  # pragma: no cover - run by unittest discovery
     unittest.main()

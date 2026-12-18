@@ -147,6 +147,31 @@ class GoodreadsRunTest(GoodreadsCliCase):
         self.assertEqual(self.main(), EXIT_OK, self.stderr)
         self.assertEqual(_titles(self, "formula-cell"), {"=Placeholder Sum"})
 
+    def test_an_undated_skipped_book_does_not_need_undated_date_added(self) -> None:
+        """A skipped undated row is ignored by check_undated and not exported."""
+        skipped = book_row(
+            "Skipped Undated Book",
+            12,
+            date="",
+            rating_raw="unconfigured",
+            resolve_status="skipped",
+            isbn13="",
+            ol_work="",
+        )
+        self.write_books(
+            {
+                "book-2010.csv": [book_row("Placeholder Book One", 1)],
+                "book-undated.csv": [skipped],
+            }
+        )
+        self.assertEqual(self.main(), EXIT_OK, self.stderr)
+        self.assertIn("books sent: 2", self.stdout)
+        self.assertIn("review skipped: 1", self.stdout)
+        self.assertEqual(_titles(self, "skipped"), {"Skipped Undated Book"})
+        self.assertNotIn(
+            "Skipped Undated Book", {r["Title"] for r in self.import_rows()}
+        )
+
     def test_formula_in_additional_authors_is_reviewed(self) -> None:
         """A second author starting a formula is listed formula-cell.
 

@@ -264,19 +264,16 @@ def _load_config[C, A](path: Path, spec: ServiceSpec[C, A]) -> C:
 def _read_rows[C: ServiceTable, A](
     resolved: Path, spec: ServiceSpec[C, A], config: C
 ) -> tuple[ResolvedRow, ...]:
-    """The resolve folder's rows of ``spec``'s medium.
-
-    Every rating key is configured, every omit entry names one of the rows, and the
-    service's own checks pass.
-    """
+    """The resolve folder's rows of ``spec``'s medium, checked against ``config``."""
     try:
         rows = read_resolved(resolved, spec.medium)
     except InputError as error:
         raise _Refused(str(error)) from None
+    active = [row for row in rows if row.status != "skipped"]
     try:
-        check_keys(config, rows, where=spec.name)
-        check_omit(config, rows, where=spec.name)
-        spec.check_rows(config, rows)
+        check_keys(config, active, where=spec.name)
+        check_omit(config, active, where=spec.name)
+        spec.check_rows(config, active)
     except ConfigError as error:
         raise _Refused(f"invalid --config: {error}") from None
     return rows

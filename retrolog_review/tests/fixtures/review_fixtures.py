@@ -20,11 +20,13 @@ TEMPLATE = FIXTURES / "template.html.in"
 STYLE = FIXTURES / "style.css.in"
 SCRIPT = FIXTURES / "script.js.in"
 STORAGE_SCRIPT = FIXTURES / "storage_script.js.in"
+VIEW_SCRIPT = FIXTURES / "view_script.js.in"
 # The names the CLI reads from its page folder.
 PAGE_FILES = {
     "review.html": TEMPLATE,
     "review.css": STYLE,
     "review_storage.js": STORAGE_SCRIPT,
+    "review_view.js": VIEW_SCRIPT,
     "review.js": SCRIPT,
 }
 

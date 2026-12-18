@@ -1,0 +1,22 @@
+{
+  "name": "retrolog-dock-app-web",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "The Retrolog Dock app's page: plain ES modules served under the app's own page-app:// scheme inside its window. No runtime dependencies; the devDependencies are the lint, unit-test, and browser-check tools only.",
+  "scripts": {
+    "test": "node --experimental-test-coverage --test-coverage-include=\"js/**/*.js\" --test-coverage-include-all --test-coverage-exclude=\"tests/**\" --test-coverage-branches=100 --test-coverage-lines=100 --test-coverage-functions=100 --test \"tests/test_*.mjs\"",
+    "e2e": "PLAYWRIGHT_BROWSERS_PATH=\"${PLAYWRIGHT_BROWSERS_PATH:-$(git rev-parse --path-format=absolute --git-common-dir)/../.playwright-browsers}\" playwright test",
+    "stage": "node dev/stage.mjs"
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "@playwright/test": "1.63.0",
+    "eslint": "10.15.0",
+    "globals": "17.11.0",
+    "html-validate": "11.10.0",
+    "jsdom": "30.0.1",
+    "prettier": "3.9.6",
+    "stylelint": "17.14.1"
+  }
+}

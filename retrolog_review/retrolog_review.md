@@ -25,13 +25,13 @@ python retrolog_review.py --mode overrides --review path/to/resolved/review.json
 python retrolog_review.py --mode overrides --review path/to/resolved/review.json --picks path/to/picks.json --append-to path/to/notes/overrides.toml
 ```
 
-| Option        | Required                                     | Default | Meaning                                                                                                                                                                                                                |
-| ------------- | -------------------------------------------- | ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `--mode`      | yes                                          |         | `page` writes the review page; `overrides` writes the overrides file from the picks saved on it.                                                                                                                       |
-| `--review`    | yes                                          |         | `retrolog_resolve`'s `review.json` (read only). Both modes take the same one.                                                                                                                                          |
-| `--picks`     | overrides only                               | none    | The `picks.json` the page saved. Refused in page mode.                                                                                                                                                                 |
-| `--out`       | page, or overrides in place of `--append-to` | none    | The page (refused when it exists, unless it is a page this tool wrote, which is replaced atomically), or the overrides file (refused when it exists, so an earlier one is never lost). Refused inside a git work tree. |
-| `--append-to` | overrides, in place of `--out`               | none    | An overrides file that already exists, to add the picks' overrides to (see "Adding a round to an existing file"). Refused in page mode, and inside a git work tree.                                                    |
+| Option        | Required                                     | Default | Meaning                                                                                                                                                                                                                                                                                      |
+| ------------- | -------------------------------------------- | ------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--mode`      | yes                                          |         | `page` writes the review page; `overrides` writes the overrides file from the picks saved on it.                                                                                                                                                                                             |
+| `--review`    | yes                                          |         | `retrolog_resolve`'s `review.json` (read only). Both modes take the same one.                                                                                                                                                                                                                |
+| `--picks`     | overrides only                               | none    | The `picks.json` the page saved. Refused in page mode.                                                                                                                                                                                                                                       |
+| `--out`       | page, or overrides in place of `--append-to` | none    | The page (refused when it exists, unless it is a page this tool wrote, which is replaced atomically), or the overrides file (refused when it exists, so an earlier one is never lost). Missing parent directories are created after the git work-tree check. Refused inside a git work tree. |
+| `--append-to` | overrides, in place of `--out`               | none    | An overrides file that already exists, to add the picks' overrides to (see "Adding a round to an existing file"). Refused in page mode, and inside a git work tree.                                                                                                                          |
 
 Prerequisites: Python 3.12 or later, with nothing installed into it: the tool imports
 the standard library only. It reads the page's template, stylesheet, and scripts from
@@ -60,15 +60,15 @@ else is needed.
 
 Every review entry with a decision in it, in `review.json`'s order:
 
-| Kind            | Starts on | The choices                                        |
-| --------------- | --------- | -------------------------------------------------- |
-| `ambiguous`     | undecided | each candidate, a typed id, or None of these       |
-| `suspect-exact` | undecided | each candidate, a typed id, or None of these       |
-| `not-found`     | undecided | a typed id, or None of these                       |
-| `most-voted`    | Keep      | Keep, each candidate, a typed id, or None of these |
-| `variant`       | Keep      | Keep, each candidate, a typed id, or None of these |
-| `re-searched`   | Keep      | Keep, each candidate, a typed id, or None of these |
-| `no-isbn`       | Keep      | Keep, each candidate, a typed id, or None of these |
+| Kind            | Starts on | The choices                                                              |
+| --------------- | --------- | ------------------------------------------------------------------------ |
+| `ambiguous`     | undecided | each candidate, a typed id, None of these, or Skip (do not import)       |
+| `suspect-exact` | undecided | each candidate, a typed id, None of these, or Skip (do not import)       |
+| `not-found`     | undecided | a typed id, None of these, or Skip (do not import)                       |
+| `most-voted`    | Keep      | Keep, each candidate, a typed id, None of these, or Skip (do not import) |
+| `variant`       | Keep      | Keep, each candidate, a typed id, None of these, or Skip (do not import) |
+| `re-searched`   | Keep      | Keep, each candidate, a typed id, None of these, or Skip (do not import) |
+| `no-isbn`       | Keep      | Keep, each candidate, a typed id, None of these, or Skip (do not import) |
 
 Keep leaves resolve's own result alone and writes nothing. The error kinds
 (`override-unused`, `override-mismatch`, and `failed`) and `override-applied` are only
@@ -110,14 +110,15 @@ and `line`, and never a title-only one: a title-only override would also move th
 title's other rows, including ones resolve settled correctly on its own, which the
 review never shows.
 
-| The pick       | Each row's override holds                                                             |
-| -------------- | ------------------------------------------------------------------------------------- |
-| Keep           | nothing: no entry is written                                                          |
-| A film         | `tmdb_id`                                                                             |
-| A book         | `ol_work`, and the candidate's `isbn13` when it has one                               |
-| A typed id     | `tmdb_id`, `ol_work`, or `isbn13`, as the id was classified                           |
-| None of these  | `unresolvable = true`: the export sends it by title (and year when known), with no id |
-| Nothing picked | nothing: the entry is counted as undecided                                            |
+| The pick             | Each row's override holds                                                             |
+| -------------------- | ------------------------------------------------------------------------------------- |
+| Keep                 | nothing: no entry is written                                                          |
+| A film               | `tmdb_id`                                                                             |
+| A book               | `ol_work`, and the candidate's `isbn13` when it has one                               |
+| A typed id           | `tmdb_id`, `ol_work`, or `isbn13`, as the id was classified                           |
+| None of these        | `unresolvable = true`: the export sends it by title (and year when known), with no id |
+| Skip (do not import) | `skip = true`: resolve marks the row `skipped`, and export leaves it out              |
+| Nothing picked       | nothing: the entry is counted as undecided                                            |
 
 For example, a film whose entry lists two rows, picked as TMDb id `1000003`:
 
@@ -224,13 +225,47 @@ rather than half-applied.
 
 ## What the page sends
 
-Nothing. The page is one file with its stylesheet, scripts, and data inlined (the two
-scripts, `review_storage.js` then `review.js`, joined into one), and it opens from
+Nothing. The page is one file with its stylesheet, scripts, and data inlined (the three
+scripts, `review_storage.js`, `review_view.js`, then `review.js`, joined into one), and it opens from
 `file://`. A Content-Security-Policy in it allows only that stylesheet and that
 script, by their SHA-256 hashes, and forbids every request, image, font, form
 submission, and base URL; a `no-referrer` policy covers the catalog links. Those links
 open only when the operator clicks one, and no search link is built, since a search
 link would put a title into a web address.
+
+## Mounting the review elsewhere
+
+The page's scripts are split so another host can draw the same review. `review.js`
+holds the pick rules and exposes, frozen as `globalThis.RetrologReview`, a
+`mount(root, data, hooks)` beside the `boot` the page runs on load;
+`review_view.js` holds the drawing (`globalThis.RetrologReviewView`). `mount` draws
+the parsed review data into `root`, which must hold the template's progress line,
+"Show only undecided" toggle, entries list, and empty note (the not-shown line and
+both buttons are optional). It keeps answers only through the hooks it is handed:
+`load()` once, `save(answers)` after every choice, `forget()` from **Forget stored
+picks**, and `savePicks(picks)` from **Save picks file**. Without `savePicks`, that
+button is hidden, for a host with its own way to apply the picks. An optional
+`linkAsText(url)` draws each catalog link as its URL in selectable text with a
+**Copy** button that hands the URL to the hook, for a host whose window opens no
+link (the Retrolog Dock app); without it each is an anchor opening a new tab, as on
+the standalone page. Loaded answers
+are checked as a stored pick is: any that is no answer, or that its entry cannot
+show, is dropped. `mount` returns `picks()`, the picks file's object as it stands,
+and `undecided()`, the count of entries with no answer.
+
+After **Forget stored picks**, `save` is handed only the answers picked since, so a
+hook that stores whatever it is given cannot bring the forgotten picks back. The
+picks already made stay on the page, and `picks()` and **Save picks file** still hold
+them all, as on the standalone page.
+
+`mount` may be called again on the same `root`, say for another review: it redraws
+the entries and replaces the last mount's handlers rather than adding to them. One
+document holds one mounted review at a time, though, because each choice's element
+id is document-wide, so two roots mounted at once would collide.
+
+The standalone page's `boot` reads the data block and mounts it into the page body
+with hooks over `localStorage`, as described above. The shapes are declared in
+`page/review_types.d.ts`.
 
 ## Exit codes
 

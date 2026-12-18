@@ -327,7 +327,7 @@ the way search results are: ignoring case, punctuation, and spacing. It applies 
 every row with that title. An entry that also names a source `file` (relative to the
 folder parse read, with `/` separators, as the CSV's `source_file` column spells it)
 and `line` applies to that row only, and beats a title-only entry for it. Each entry
-gives one answer: its ids, or `unresolvable`. A film's ids are one `tmdb_id`; a
+gives one answer: its ids, `unresolvable`, or `skip`. A film's ids are one `tmdb_id`; a
 book's are an `isbn13`, an `ol_work`, or the two together:
 
 | Key | Medium | Meaning |
@@ -336,6 +336,7 @@ book's are an `isbn13`, an `ol_work`, or the two together:
 | `ol_work` | book | An Open Library work key, `/works/OL<digits>W`. A book may give `isbn13` and `ol_work` together. |
 | `tmdb_id` | film | A TMDb id: a string of 1 to 10 ASCII digits with no leading zero, so `"603"` but not `"0603"`, `"0"` or an 11-digit string. |
 | `unresolvable` | either | `true`: the title has no id, and the export sends it by title (and year when known), with no id. |
+| `skip` | either | `true`: do not look up or import this row; its status is `skipped` with empty ids, and export leaves it out. |
 
 A title an override settles is not searched; a film override's `tmdb_id` is asked
 only for that film's details, which fill its row's TMDb titles, and a book override's
@@ -363,6 +364,7 @@ Each row's `resolve_status`:
 | --- | --- |
 | `resolved` | Exactly one candidate's title matched and, for a film, nothing held it, or a film's most-voted exact title, single variant match, or single match from the second search was chosen (each of those three with its `most-voted`, `variant`, or `re-searched` review entry). The ids, `creator`, and an empty `year` are filled from it. |
 | `override` | An override settled the row; its ids are the override's (none for `unresolvable`). A film's TMDb titles, and an empty `year`, come from TMDb's details for its `tmdb_id`, one request per distinct id, as a resolved film's come from its candidate. A book's `creator`, and an empty `year`, come likewise from the Open Library work its `ol_work` names and that work's authors, one request per distinct work and per distinct author, and, when the override names no `isbn13`, its work's one ISBN-13 for the run (see "How a book's ISBN-13 is picked"). A failed details request (a timeout, an HTTP error, an answer that is not JSON, or, with `--cache-only`, an answer not in the cache), or an answer that names no usable film, or no work naming at least one author whose name every author request returned, fails nothing: the row stays `override` with its ids, its TMDb titles stay empty, its `creator` stays as parse wrote it, and so does an empty `year`. |
+| `skipped` | A `skip = true` override excluded the row from lookup and import; its ids and TMDb titles stay empty, and `retrolog_export` leaves it out without sending or holding it. |
 | `ambiguous` | Two or more candidates, none with an exact title, or a film's single exact title held as suspect; listed in the review with up to three candidates. |
 | `not-found` | No candidate within the year bounds. |
 | `failed` | A search request failed (a timeout, an HTTP error, an answer that is not JSON, or, with `--cache-only`, an answer not in the cache). Failures are never cached, so a re-run tries again. A failed credits request (`--directors`) fails nothing: it only leaves that film's director blank. Nor does a failed details request for an override's id. |
@@ -388,8 +390,8 @@ by medium, title, and kind, with each candidate's fields spelled out.
 | `override-unused` | yes | An override settled no row. It is titled by its title as matched (lower case, no punctuation). | Fix its title, `file`, or `line`, or delete it. |
 | `override-mismatch` | yes | An override's `file` and `line` hold rows, but none with its medium and title. It was not applied, and the row was looked up. | Fix its `line` or `title`. |
 | `failed` | yes | A lookup failed; the detail names the service and how. | Re-run; settle it by an override if it keeps failing. |
-| `ambiguous` | no | No single exact title; the candidates are listed. | Add an override with the right id, or `unresolvable`. |
-| `suspect-exact` | no | A film's single exact title held rather than settled; the detail names every reason, and the candidate is listed. The row stays `ambiguous`, with no ids, so export holds it as it does any `ambiguous` row. | Confirm by adding an override with the listed id, give the right id, or `unresolvable`. |
+| `ambiguous` | no | No single exact title; the candidates are listed. | Add an override with the right id, `unresolvable`, or `skip`. |
+| `suspect-exact` | no | A film's single exact title held rather than settled; the detail names every reason, and the candidate is listed. The row stays `ambiguous`, with no ids, so export holds it as it does any `ambiguous` row. | Confirm by adding an override with the listed id, the right id, `unresolvable`, or `skip`. |
 | `not-found` | no | Nothing within the year bounds. | Add an override, or accept it: export sends it by title (and year when known), with no id. |
 | `most-voted` | no | A film resolved by most votes; the detail gives the top two counts, and the exact titles are listed, most-voted first. | Check the choice; if it is the wrong film, add an override with the right id. |
 | `variant` | no | A film resolved under a title variant; the detail names it, and the match is listed. | Check the match; if it is the wrong film, add an override with the right id. |

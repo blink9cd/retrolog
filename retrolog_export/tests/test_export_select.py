@@ -48,6 +48,7 @@ class KindsTest(unittest.TestCase):
                 "held-split",
                 "held-no-title",
                 "omitted",
+                "skipped",
                 "on-service",
                 "same-date",
                 "logged-no-stars",
@@ -445,6 +446,52 @@ class OrderTest(unittest.TestCase):
             ["title:placeholder film one:1999", "title:placeholder film one:2005"],
         )
         self.assertEqual(len(chosen.films[0].rows), 2)
+
+
+class SkippedTest(unittest.TestCase):
+    def test_a_skipped_row_is_not_sent_and_is_listed_skipped(self) -> None:
+        rows = [
+            _row(tmdb_id="", status="skipped", source_line=1),
+            _row(source_line=2, **_METROPOLIS),
+        ]
+        chosen = _select(rows)
+        self.assertEqual(_sent(chosen), ["10/seen.txt:2"])
+        expected = ReviewEntry(
+            "skipped",
+            "Placeholder Film One",
+            ("10/seen.txt:1",),
+            "skipped by overrides.toml",
+            False,
+        )
+        self.assertEqual(chosen.review, (expected,))
+
+    def test_each_skipped_row_gets_its_own_entry_and_never_splits_or_holds(
+        self,
+    ) -> None:
+        rows = [
+            _row(tmdb_id="", status="skipped", source_line=1),
+            _row(tmdb_id="", status="skipped", source_line=2),
+            _row(tmdb_id="1000001", status="resolved", source_line=3),
+            _row(title="!!!", tmdb_id="", status="skipped", source_line=4),
+        ]
+        chosen = _select(rows)
+        self.assertEqual(_sent(chosen), ["10/seen.txt:3"])
+        self.assertEqual(
+            _kinds(chosen), [("skipped", (f"10/seen.txt:{n}",)) for n in (1, 2, 4)]
+        )
+        self.assertFalse(any(entry.error for entry in chosen.review))
+
+    def test_skipped_rows_are_separated_before_cutoff(self) -> None:
+        rows = [
+            _row(date=_day(1), source_line=1),
+            _row(date=_day(2), source_line=2, **_METROPOLIS),
+            _row(date=_day(3), tmdb_id="", status="skipped", source_line=3),
+        ]
+        cutoff = Cutoff("10/seen.txt", 2, "metropolis")
+        chosen = _select(rows, cutoff=cutoff)
+        self.assertEqual(chosen.cut, 1)
+        self.assertEqual(_sent(chosen), ["10/seen.txt:1"])
+        self.assertEqual(_kinds(chosen), [("skipped", ("10/seen.txt:3",))])
 
 
 if __name__ == "__main__":

@@ -1,0 +1,51 @@
+{
+  "id": "r-4",
+  "ok": true,
+  "reply": {
+    "schema": 1,
+    "action": "check-handover",
+    "exit": 0,
+    "report": "",
+    "warnings": [],
+    "result": {
+      "ready": true,
+      "handed_over": null,
+      "gates": [
+        {
+          "id": "G1",
+          "state": "pass"
+        },
+        {
+          "id": "G2",
+          "state": "pass"
+        },
+        {
+          "id": "G3",
+          "state": "pass"
+        },
+        {
+          "id": "G4",
+          "state": "pass",
+          "tick": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        {
+          "id": "G6",
+          "state": "pass",
+          "tick": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        }
+      ],
+      "summary": {
+        "service": "goodreads",
+        "files": [
+          {
+            "name": "goodreads-001.csv",
+            "rows": 9
+          }
+        ],
+        "rows": 9,
+        "truncated": false,
+        "whole": null
+      }
+    }
+  }
+}

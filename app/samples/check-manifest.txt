@@ -1,0 +1,23 @@
+manifest OK: retrolog
+display name: Retrolog
+bundle id: local.pageappkit.retrolog
+installs to: ~/Applications/Retrolog.app
+document: folder, new title "New Retrolog Project"
+python floor: 3.12
+actions:
+  new-project: timeout 30s, not cancelable
+  open-project: timeout 30s, not cancelable
+  save-project: timeout 30s, not cancelable
+  validate-toml: timeout 30s, not cancelable
+  token-status: timeout 30s, not cancelable
+  probe-interpreter: timeout 30s, not cancelable
+  command-line: timeout 30s, not cancelable
+  run-survey: timeout 300s, cancelable
+  run-parse: timeout 300s, cancelable
+  run-resolve: timeout 3600s, cancelable
+  run-export: timeout 300s, cancelable
+  review-load: timeout 30s, not cancelable
+  review-save: timeout 30s, not cancelable
+  review-apply: timeout 300s, cancelable
+  check-handover: timeout 30s, not cancelable
+  record-handover: timeout 30s, not cancelable

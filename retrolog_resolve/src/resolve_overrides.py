@@ -4,7 +4,7 @@ The file is ``schema = 1`` plus ``[[overrides]]`` tables. Each names a ``medium`
 ``title``, matched by parse's ``title_key`` so spacing, case and punctuation do not
 matter, and optionally a source ``file`` and ``line`` that narrow it to one row. It then
 gives exactly one answer: ``isbn13``, ``ol_work`` (a book may give both), ``tmdb_id``
-(a film only) or ``unresolvable = true``.
+(a film only), ``unresolvable = true``, or ``skip = true``.
 
 The value checks are parse's ``parse_checks`` helpers, so a refusal reads the way a
 rules-file refusal does: it names the TOML key (``overrides[3].tmdb_id``) and never
@@ -26,7 +26,8 @@ from resolve_types import Medium, ResolveOverride
 _SCHEMA = 1
 _TOP_KEYS = frozenset({"schema", "overrides"})
 _REQUIRED = frozenset({"medium", "title"})
-_ID_KEYS = ("isbn13", "ol_work", "tmdb_id", "unresolvable")
+_ID_KEYS = ("isbn13", "ol_work", "tmdb_id", "unresolvable", "skip")
+_FLAG_KEYS = frozenset({"unresolvable", "skip"})
 _ENTRY_KEYS = _REQUIRED | {"file", "line"} | set(_ID_KEYS)
 # Which id keys each medium may give. A book may give isbn13 and ol_work together.
 _MEDIUM_IDS: Mapping[Medium, frozenset[str]] = {
@@ -89,15 +90,18 @@ def _check_id_keys(where: str, medium: Medium, entry: Mapping[str, object]) -> N
     """Refuse an id the medium cannot take, or other than exactly one answer."""
     given = [key for key in _ID_KEYS if key in entry]
     for key in given:
-        if key != "unresolvable" and key not in _MEDIUM_IDS[medium]:
+        if key not in _FLAG_KEYS and key not in _MEDIUM_IDS[medium]:
             raise OverridesError(f"{where}.{key}: only for {_OTHER_MEDIUM[medium]}")
-    ids = [key for key in given if key != "unresolvable"]
-    if ("unresolvable" in entry) == bool(ids):
+    flags = [key for key in given if key in _FLAG_KEYS]
+    ids = [key for key in given if key not in _FLAG_KEYS]
+    if len(flags) + int(bool(ids)) != 1:
         raise OverridesError(
-            f"{where}: needs exactly one of isbn13, ol_work, tmdb_id, or unresolvable"
+            f"{where}: needs exactly one of isbn13, ol_work, tmdb_id, unresolvable, "
+            "or skip"
         )
-    if "unresolvable" in entry and entry["unresolvable"] is not True:
-        raise OverridesError(f"{where}.unresolvable: must be true")
+    for key in flags:
+        if entry[key] is not True:
+            raise OverridesError(f"{where}.{key}: must be true")
 
 
 def _id_value(
@@ -151,6 +155,7 @@ def _entry(index: int, value: object) -> ResolveOverride:
         ol_work=_id_value(where, entry, "ol_work", _OL_WORK),
         tmdb_id=_id_value(where, entry, "tmdb_id", TMDB_ID),
         unresolvable="unresolvable" in entry,
+        skip="skip" in entry,
     )
 
 

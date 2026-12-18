@@ -50,7 +50,7 @@ _MIN_TESTS_BY_FILE: dict[str, int] = {
     # Account exports (export_account): the films already on the service.
     "test_export_account.py": 44,
     # The account zip's bounds and a fuzz of damaged zip bytes.
-    "test_export_account_limits.py": 11,
+    "test_export_account_limits.py": 13,
     # The export reader opened to other tools: named members, subfolders, the option.
     "test_export_account_texts.py": 12,
     # Each account file's part: the watched, logged, and imported films, the

@@ -90,7 +90,11 @@
     if (!isPlainObject(value)) return false;
     const record = /** @type {Record<string, unknown>} */ (value);
     const keys = Object.keys(record);
-    if (keys.length === 1 && record.unresolvable === true) return true;
+    if (
+      keys.length === 1 &&
+      (record.unresolvable === true || record.skip === true)
+    )
+      return true;
     const isId = (/** @type {string} */ key) =>
       typeof record[key] === "string" && record[key] !== "";
     return ID_SHAPES.includes([...keys].sort().join(",")) && keys.every(isId);

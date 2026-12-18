@@ -118,7 +118,10 @@ no longer names.
 | `images/<sha256_12>.<ext>` | Each distinct image found in a Word document, once. The extension is the declared type's when that is a raster image type; any other type, SVG and EMF included, is written as `.bin`, so no image written is one a browser would run. |
 
 Every file is written to a temporary name in the same folder and then renamed, so a
-reader never sees half a file.
+reader never sees half a file. The temporary file is synced to the disk before the
+rename (macOS's full flush where the filesystem offers it, plain `fsync` otherwise), and
+on POSIX the folder after it, so a crash or a power loss once a write returns cannot
+leave the name pointing at bytes never written out.
 
 ## Text files: the encoding rule
 

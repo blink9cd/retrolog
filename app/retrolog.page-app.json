@@ -1,0 +1,101 @@
+{
+  "name": "retrolog",
+  "display_name": "Retrolog",
+  "icon": "./icon/app-icon.svg",
+  "small_icon": "./icon/app-icon-small.svg",
+  "web_root": "./web",
+  "web_include": ["index.html", "css", "js"],
+  "document": {"kind": "folder", "new_title": "New Retrolog Project"},
+  "python_floor": [3, 12],
+  "root": "..",
+  "menu_items": [],
+  "settings_menu": true,
+  "open_file_extensions": [".toml"],
+  "web_extra": {
+    "vendor/review_storage.js": "../retrolog_review/page/review_storage.js",
+    "vendor/review_view.js": "../retrolog_review/page/review_view.js",
+    "vendor/review.js": "../retrolog_review/page/review.js"
+  },
+  "actions": {
+    "new-project": {
+      "command": ["{python}", "-I", "./rl_app/rl_app.py", "--action", "new-project", "--request", "{request}"],
+      "timeout_seconds": 30,
+      "cancelable": false
+    },
+    "open-project": {
+      "command": ["{python}", "-I", "./rl_app/rl_app.py", "--action", "open-project", "--request", "{request}"],
+      "timeout_seconds": 30,
+      "cancelable": false
+    },
+    "save-project": {
+      "command": ["{python}", "-I", "./rl_app/rl_app.py", "--action", "save-project", "--request", "{request}"],
+      "timeout_seconds": 30,
+      "cancelable": false
+    },
+    "validate-toml": {
+      "command": ["{python}", "-I", "./rl_app/rl_app.py", "--action", "validate-toml", "--request", "{request}"],
+      "timeout_seconds": 30,
+      "cancelable": false
+    },
+    "token-status": {
+      "command": ["{python}", "-I", "./rl_app/rl_app.py", "--action", "token-status", "--request", "{request}"],
+      "timeout_seconds": 30,
+      "cancelable": false
+    },
+    "probe-interpreter": {
+      "command": ["{python}", "-I", "./rl_app/rl_app.py", "--action", "probe-interpreter", "--request", "{request}"],
+      "timeout_seconds": 30,
+      "cancelable": false
+    },
+    "command-line": {
+      "command": ["{python}", "-I", "./rl_app/rl_app.py", "--action", "command-line", "--request", "{request}"],
+      "timeout_seconds": 30,
+      "cancelable": false
+    },
+    "run-survey": {
+      "command": ["{python}", "-I", "./rl_app/rl_app.py", "--action", "run-survey", "--request", "{request}"],
+      "timeout_seconds": 300,
+      "cancelable": true
+    },
+    "run-parse": {
+      "command": ["{python}", "-I", "./rl_app/rl_app.py", "--action", "run-parse", "--request", "{request}"],
+      "timeout_seconds": 300,
+      "cancelable": true
+    },
+    "run-resolve": {
+      "command": ["{python}", "-I", "./rl_app/rl_app.py", "--action", "run-resolve", "--request", "{request}"],
+      "timeout_seconds": 3600,
+      "cancelable": true
+    },
+    "run-export": {
+      "command": ["{python}", "-I", "./rl_app/rl_app.py", "--action", "run-export", "--request", "{request}"],
+      "timeout_seconds": 300,
+      "cancelable": true
+    },
+    "review-load": {
+      "command": ["{python}", "-I", "./rl_app/rl_app.py", "--action", "review-load", "--request", "{request}"],
+      "timeout_seconds": 30,
+      "cancelable": false
+    },
+    "review-save": {
+      "command": ["{python}", "-I", "./rl_app/rl_app.py", "--action", "review-save", "--request", "{request}"],
+      "timeout_seconds": 30,
+      "cancelable": false
+    },
+    "review-apply": {
+      "command": ["{python}", "-I", "./rl_app/rl_app.py", "--action", "review-apply", "--request", "{request}"],
+      "timeout_seconds": 300,
+      "cancelable": true
+    },
+    "check-handover": {
+      "command": ["{python}", "-I", "./rl_app/rl_app.py", "--action", "check-handover", "--request", "{request}"],
+      "timeout_seconds": 30,
+      "cancelable": false
+    },
+    "record-handover": {
+      "command": ["{python}", "-I", "./rl_app/rl_app.py", "--action", "record-handover", "--request", "{request}"],
+      "timeout_seconds": 30,
+      "cancelable": false
+    }
+  }
+}

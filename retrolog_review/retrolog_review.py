@@ -67,8 +67,9 @@ from survey_write import (  # noqa: E402 - after the src/ inserts
 PAGE_DIR = _HERE / "page"
 _TEMPLATE, _STYLE = "review.html", "review.css"
 # The page's scripts, inlined in this order into its one <script>: review.js reads
-# the storage helpers review_storage.js sets on the global object.
-_SCRIPTS = ("review_storage.js", "review.js")
+# the storage helpers review_storage.js and the drawing review_view.js set on the
+# global object, so both come first.
+_SCRIPTS = ("review_storage.js", "review_view.js", "review.js")
 _EXIT_OK, _EXIT_REFUSED, _EXIT_USAGE = 0, 1, 2
 _MODES = ("page", "overrides")
 _OUT_EXISTS = "refused --out: it exists, and an overrides file is never overwritten"
@@ -167,7 +168,8 @@ def build_parser() -> argparse.ArgumentParser:
         help="The page to write (refused when it exists, unless it is a page this "
         "tool wrote, which is replaced atomically), or the overrides file to write "
         "(refused when it exists). Required in page mode; in overrides mode give it "
-        "or --append-to. Refused inside a git work tree: both name the operator's "
+        "or --append-to. Missing parent directories are created after the git "
+        "work-tree check. Refused inside a git work tree: both name the operator's "
         "titles.",
     )
     parser.add_argument(
@@ -340,6 +342,7 @@ def _run_page(args: argparse.Namespace, run_git: survey_guard.GitRunner) -> str:
     # Again, as close to the write as it can be, for a file that appeared meanwhile.
     _refuse_foreign(args.out)
     try:
+        args.out.parent.mkdir(parents=True, exist_ok=True)
         write_atomic(args.out, page)
     except OSError as error:
         raise _write_failed(error) from None
@@ -388,6 +391,10 @@ def _run_overrides(args: argparse.Namespace, run_git: survey_guard.GitRunner) ->
     _refuse_existing(args.out)
     _check_out_folder(args.out, run_git)
     built = _built(args)
+    try:
+        args.out.parent.mkdir(parents=True, exist_ok=True)
+    except OSError as error:
+        raise _write_failed(error) from None
     try:
         write_new(args.out, built.toml.encode("utf-8"))
     except FileExistsError:

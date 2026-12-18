@@ -21,7 +21,7 @@ Medium = Literal["book", "film"]
 # Which media one run reads and resolves (--medium): one of them, or both.
 RunMedium = Literal["book", "film", "all"]
 # What one distinct title came to; written to each row's resolve_status column.
-Status = Literal["resolved", "override", "ambiguous", "not-found", "failed"]
+Status = Literal["resolved", "override", "skipped", "ambiguous", "not-found", "failed"]
 # Which films get their directors looked up (--directors).
 Directors = Literal["none", "ambiguous", "all"]
 # Which rule resolved a title: the exact-title rule, the most-votes rule, a title
@@ -110,6 +110,7 @@ class ResolveOverride:
     ol_work: str | None
     tmdb_id: str | None
     unresolvable: bool
+    skip: bool = False
 
 
 @dataclass(frozen=True)

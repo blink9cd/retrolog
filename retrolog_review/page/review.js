@@ -2,20 +2,25 @@
 // could not settle alone, and a button saving the choices as picks.json.
 //
 // A classic script, not a module: retrolog_review inlines it into a plain
-// <script> so the page runs from file://, where a module would be refused. It
-// reads the `review-data` JSON block, keeps each choice in localStorage as it
-// is made (until Forget stored picks removes them), and makes no request of
-// any kind. The page's fixed text is in review.html.
+// <script> so the page runs from file://, where a module would be refused. This
+// file holds the pick logic and the two entry points. `mount` draws a review
+// into any element and keeps its answers through hooks its caller hands in;
+// `boot`, the only line that runs on load, reads the `review-data` JSON block
+// and mounts it into the page with hooks keeping each choice in localStorage
+// (until Forget stored picks removes them). The page makes no request of any
+// kind; its fixed text is in review.html.
 // Its helpers are exposed, frozen, as `globalThis.RetrologReview` for the
-// suites; `boot` is the only line that runs on load. The types its JSDoc names
-// (Entry, Answer, Slot and the rest) are declared in review_types.d.ts. The
-// storage helpers come from review_storage.js, inlined ahead of this file.
+// suites and for a host that mounts the review. The types its JSDoc names
+// (Entry, Answer, Page and the rest) are declared in review_types.d.ts. The
+// storage helpers come from review_storage.js and the drawing from
+// review_view.js, both inlined ahead of this file.
 "use strict";
 
 (function (root) {
   const { forgetAnswers, isAnswer, isPlainObject } = root.RetrologStorage;
   const { loadAnswers, openStorage, saveAnswers, storageKey } =
     root.RetrologStorage;
+  const view = root.RetrologReviewView;
   // The kinds whose resolve result stands unless the operator changes it.
   const KEEP_KINDS = ["most-voted", "variant", "re-searched", "no-isbn"];
   // NUL cannot occur in a title, so medium, title and row never run together.
@@ -38,15 +43,9 @@
   const ISBN_NOISE = /[-\s]/g;
   const TMDB_MOVIE = "https://www.themoviedb.org/movie/";
   const OPEN_LIBRARY = "https://openlibrary.org";
-  const CANDIDATE = "candidate-";
-  const PICKS_FILE = "picks.json";
   const PICKS_SCHEMA = 1;
   // The data block's schema, review_read.PAGE_SCHEMA.
   const PAGE_SCHEMA = 1;
-  const BAD_FILM_ID =
-    "Not a TMDb id: type 1 to 10 digits with no leading zero.";
-  const BAD_BOOK_ID =
-    "Not a work id or ISBN: type /works/OL…W, or 10 or 13 digits.";
 
   /**
    * An entry's storage key: its medium, title and first row. resolve groups
@@ -130,7 +129,7 @@
    */
   function fitsEntry(entry, answer) {
     if (answer === "keep") return startingAnswer(entry) === "keep";
-    if (answer.unresolvable) return true;
+    if (answer.unresolvable || answer.skip) return true;
     const same = (/** @type {Answer | null} */ other) =>
       other !== null && canonical(other) === canonical(answer);
     const { medium, candidates } = entry;
@@ -200,273 +199,97 @@
     return { review_sha256, not_shown: { errors, applied }, entries };
   }
 
+  // The rules review_view.js draws by, handed to it on every Page.
+  const LOGIC = Object.freeze({
+    answerFor,
+    buildPicks,
+    candidateAnswer,
+    canonical,
+    catalogUrl,
+    classifyTypedId,
+    countOf,
+    entryKey,
+    startingAnswer,
+  });
+
   /**
-   * A new element with attributes and optional text.
-   * @param {Document} doc @param {string} tag
-   * @param {Record<string, string>} attrs @param {string} [text]
+   * The answers `hooks.load` gives, keeping only answer shapes, then only
+   * those each entry can show: an app's store is no more trusted than a
+   * browser's.
+   * @param {ReviewData} data @param {ReviewHooks} hooks @returns {Answers}
    */
-  function make(doc, tag, attrs, text) {
-    const node = doc.createElement(tag);
-    for (const [key, value] of Object.entries(attrs))
-      node.setAttribute(key, value);
-    if (text !== undefined) node.textContent = text;
-    return node;
-  }
-
-  /** What `selector` names in `scope`. @param {ParentNode} scope @param {string} selector */
-  function find(scope, selector) {
-    // Every selector here names an element the page itself always holds.
-    return /** @type {HTMLInputElement} */ (scope.querySelector(selector));
-  }
-
-  /** A radio choice and its label. @param {Slot} slot @param {string} value */
-  function radioRow(slot, value, /** @type {string} */ text = "") {
-    const doc = slot.page.doc;
-    const id = "pick-" + slot.index + "-" + value;
-    const name = "pick-" + slot.index;
-    const row = make(doc, "div", { class: "choice" });
-    const label = make(doc, "label", { for: id }, text);
-    row.append(make(doc, "input", { type: "radio", name, value, id }), label);
-    return { row, label };
-  }
-
-  /** A candidate's year, creator and votes, where known. @param {Candidate} c */
-  function candidateFacts(c) {
-    const votes = typeof c.votes === "number" ? countOf(c.votes, "vote") : "";
-    const year = c.year ? String(c.year) : "";
-    return [year, c.creator, votes].filter(Boolean).join(", ");
-  }
-
-  /** A candidate's row: its facts, Suggested on the first, and its link. */
-  function candidateRow(/** @type {Slot} */ slot, /** @type {number} */ at) {
-    const { doc } = slot.page;
-    const { medium } = slot.entry;
-    const candidate = slot.entry.candidates[at];
-    const { row, label } = radioRow(slot, CANDIDATE + at);
-    const span = (/** @type {string} */ cls, /** @type {string} */ text) =>
-      label.append(make(doc, "span", { class: cls }, text));
-    row.classList.add("candidate");
-    span("cand-title", candidate.title);
-    if (at === 0) span("suggested", "Suggested");
-    const original = candidate.original_title;
-    if (original && original !== candidate.title) {
-      span("cand-original", "Original title: " + original);
+  function loadedAnswers(data, hooks) {
+    /** @type {Answers} */
+    const answers = new Map();
+    for (const [key, value] of hooks.load()) {
+      if (isAnswer(value)) answers.set(key, value);
     }
-    const facts = candidateFacts(candidate);
-    if (facts) span("cand-facts", facts);
-    const href = catalogUrl(medium, candidate.id);
-    if (href === null) return row;
-    const site = medium === "film" ? "TMDb" : "Open Library";
-    const attrs = { class: "catalog-link", href, target: "_blank" };
-    const link = { ...attrs, rel: "noopener noreferrer" };
-    row.append(make(doc, "a", link, "View on " + site));
-    return row;
-  }
-
-  /** The "Type an id" row: its radio, the id field, and the field's message. */
-  function typedRow(/** @type {Slot} */ slot) {
-    const doc = slot.page.doc;
-    const { row } = radioRow(slot, "typed", "Type an id");
-    const id = "typed-" + slot.index;
-    const messageId = id + "-message";
-    const film = slot.entry.medium === "film";
-    const what = film ? "TMDb id" : "Open Library work id or ISBN";
-    const field = { type: "text", class: "typed-id", id, autocomplete: "off" };
-    const more = { spellcheck: "false", "aria-describedby": messageId };
-    const message = { class: "field-message", id: messageId };
-    row.classList.add("typed");
-    row.append(
-      make(doc, "label", { for: id, class: "field-label" }, what),
-      make(doc, "input", { ...field, ...more }),
-      make(doc, "p", { ...message, "aria-live": "polite" }),
-    );
-    return row;
-  }
-
-  /** The typed id's answer, marking the field and its message when invalid. */
-  function typedAnswer(/** @type {Slot} */ slot) {
-    const { medium } = slot.entry;
-    const field = find(slot.part, "input.typed-id");
-    const answer = classifyTypedId(medium, field.value);
-    const invalid = answer === null && field.value.trim() !== "";
-    const bad = medium === "film" ? BAD_FILM_ID : BAD_BOOK_ID;
-    find(slot.part, ".field-message").textContent = invalid ? bad : "";
-    if (invalid) field.setAttribute("aria-invalid", "true");
-    else field.removeAttribute("aria-invalid");
-    return answer;
-  }
-
-  /** The checked radio's answer. @param {Slot} slot @returns {Answer | null} */
-  function choiceAnswer(slot) {
-    const value = find(slot.part, "input[type=radio]:checked").value;
-    const { medium, candidates } = slot.entry;
-    if (value === "keep") return "keep";
-    if (value === "none") return { unresolvable: true };
-    if (value === "typed") return typedAnswer(slot);
-    const at = Number(value.slice(CANDIDATE.length));
-    return candidateAnswer(medium, candidates[at]);
+    dropUnfit(data.entries, answers);
+    return answers;
   }
 
   /**
-   * Re-draw progress and decided marks; with `filter`, re-apply "Show only
-   * undecided" too, which typing skips so an entry cannot vanish mid-word.
-   * @param {Page} page @param {Slot[]} slots @param {boolean} filter
+   * Draw `data`'s review into `host` (an element holding the template's
+   * progress line, toggle, entries list and empty note) and keep its answers
+   * through `hooks`: `load` once now, `save` after every choice, `forget` from
+   * Forget stored picks, and `savePicks`, when given, from Save picks file,
+   * which is hidden without it; `linkAsText`, when given, draws each catalog
+   * link as selectable text with a Copy button handing it the URL. After Forget, `save` gets only the answers
+   * picked since. Safe to call again on the same host, which it redraws.
+   * Touches no storage of its own.
+   * @param {Element} host @param {ReviewData} data @param {ReviewHooks} hooks
+   * @returns {MountedReview}
    */
-  function refresh(page, slots, filter) {
-    const only = find(page.doc, "#only-undecided").checked;
-    let decided = 0;
-    for (const { entry, part } of slots) {
-      const isDecided = answerFor(entry, page.answers) !== null;
-      if (isDecided) decided += 1;
-      part.classList.toggle("decided", isDecided);
-      if (filter) part.hidden = only && isDecided;
-    }
-    const progress = decided + " of " + slots.length + " decided";
-    find(page.doc, "#progress").textContent = progress;
+  function mount(host, data, hooks) {
+    const answers = loadedAnswers(data, hooks);
+    const doc = host.ownerDocument;
+    view.render({ doc, host, data, answers, kept: null, hooks, logic: LOGIC });
+    const undecided = () =>
+      data.entries.filter((entry) => answerFor(entry, answers) === null).length;
+    return Object.freeze({ picks: () => buildPicks(data, answers), undecided });
   }
 
   /**
-   * Record a slot's current choice, store it, and re-draw.
-   * @param {Slot} slot @param {Slot[]} slots @param {boolean} filter
+   * The standalone page's hooks: this review's answers in `localStorage`
+   * under its SHA, each failure shown by the page's own notices. After
+   * Forget, storage is dropped, so later picks are not stored again.
+   * @param {Document} doc @param {PageWindow} win @param {string} sha
+   * @returns {ReviewHooks}
    */
-  function onChoice(slot, slots, filter) {
-    const { page } = slot;
-    const { storage, data, answers } = page;
-    answers.set(entryKey(slot.entry), choiceAnswer(slot));
-    const saved = saveAnswers(storage, data.review_sha256, answers);
+  function storageHooks(doc, win, sha) {
+    let storage = openStorage(win);
     // Shown on the first failure and never hidden again: picks already made
     // are no safer for a later write succeeding.
-    if (!saved) find(page.doc, "#storage-notice").hidden = false;
-    refresh(page, slots, filter);
-  }
-
-  /** Check the radio an answer selects; a typed one also refills the field. */
-  function restoreChoice(/** @type {Slot} */ slot) {
-    const { entry } = slot;
-    const answer = answerFor(entry, slot.page.answers);
-    if (answer === null) return;
-    const matches = (/** @type {Candidate} */ c) =>
-      canonical(candidateAnswer(entry.medium, c)) === canonical(answer);
-    const at = entry.candidates.findIndex(matches);
-    let value = at >= 0 ? CANDIDATE + at : "typed";
-    if (answer === "keep") value = "keep";
-    else if (answer.unresolvable) value = "none";
-    else if (value === "typed") {
-      const typed = answer.tmdb_id ?? answer.ol_work ?? answer.isbn13;
-      find(slot.part, "input.typed-id").value = String(typed);
+    const notice = () => (view.find(doc, "#storage-notice").hidden = false);
+    function load() {
+      const { answers, ok } = loadAnswers(storage, sha);
+      if (!ok) notice();
+      return answers;
     }
-    find(slot.part, 'input[value="' + value + '"]').checked = true;
-  }
-
-  /** An entry's section: its heading, facts, and fieldset of choices. */
-  function renderEntry(/** @type {Slot} */ slot) {
-    const { doc } = slot.page;
-    const { entry, part } = slot;
-    const meta = "Kind: " + entry.kind + ", medium: " + entry.medium;
-    const rows = "Rows: " + entry.rows.join(", ");
-    part.append(make(doc, "h2", {}, entry.title));
-    part.append(make(doc, "p", { class: "entry-meta" }, meta));
-    part.append(make(doc, "p", { class: "entry-rows" }, rows));
-    if (entry.detail) {
-      part.append(make(doc, "p", { class: "entry-detail" }, entry.detail));
+    function save(/** @type {Answers} */ answers) {
+      if (!saveAnswers(storage, sha, answers)) notice();
     }
-    const set = make(doc, "fieldset", {});
-    set.append(make(doc, "legend", {}, "Pick for " + entry.title));
-    if (startingAnswer(entry)) set.append(radioRow(slot, "keep", "Keep").row);
-    entry.candidates.forEach((_, at) => set.append(candidateRow(slot, at)));
-    set.append(typedRow(slot), radioRow(slot, "none", "None of these").row);
-    part.append(set);
-    restoreChoice(slot);
+    function forget() {
+      const forgotten = forgetAnswers(storage, sha);
+      storage = null;
+      view.find(doc, "#forgotten").hidden = !forgotten;
+      view.find(doc, "#forget-failed").hidden = forgotten;
+      notice();
+    }
+    const savePicks = (/** @type {Picks} */ picks) =>
+      view.downloadPicks(doc, win, picks);
+    return { load, save, forget, savePicks };
   }
 
-  /**
-   * Wire a rendered slot: any change records the choice and re-filters;
-   * typing selects "Type an id" and records without re-filtering.
-   * @param {Slot} slot @param {Slot[]} slots
-   */
-  function wireEntry(slot, slots) {
-    const { part } = slot;
-    part.addEventListener("change", () => onChoice(slot, slots, true));
-    // Typing in the field is choosing it, so the radio follows the keyboard.
-    find(part, "input.typed-id").addEventListener("input", () => {
-      find(part, 'input[value="typed"]').checked = true;
-      onChoice(slot, slots, false);
-    });
-  }
-
-  /** Fill and show the not-shown line when anything was left off the page. */
-  function renderNotShown(/** @type {Page} */ page) {
-    const { errors, applied } = page.data.not_shown;
-    if (errors + applied === 0) return;
-    const counts = [
-      countOf(errors, "error"),
-      countOf(applied, "applied override"),
-    ];
-    find(page.doc, "#not-shown-counts").textContent = counts.join(" and ");
-    find(page.doc, "#not-shown").hidden = false;
-  }
-
-  /** Save picks.json through a blob link, then let the URL go. */
-  function savePicks(/** @type {Page} */ page) {
-    const { doc, win } = page;
-    const picks = buildPicks(page.data, page.answers);
-    const text = JSON.stringify(picks, null, 2) + "\n";
-    const blob = new win.Blob([text], { type: "application/json" });
-    const href = win.URL.createObjectURL(blob);
-    const link = make(doc, "a", { href, download: PICKS_FILE, hidden: "" });
-    doc.body.append(link);
-    link.click();
-    link.remove();
-    // Revoked after this turn rather than inside it: a browser may start
-    // reading the blob only once the click has been handled.
-    win.setTimeout(() => win.URL.revokeObjectURL(href), 0);
-  }
-
-  /**
-   * Forget this review's stored picks and store no more from this page view.
-   * The picks already made stay on the page, so Save picks file still holds
-   * them; the storage notice says they will not survive a reload.
-   */
-  function forgetPicks(/** @type {Page} */ page) {
-    const { doc } = page;
-    const forgotten = forgetAnswers(page.storage, page.data.review_sha256);
-    // A null storage makes every later save fail, which is what keeps the
-    // next pick from storing everything again.
-    page.storage = null;
-    find(doc, "#forgotten").hidden = !forgotten;
-    find(doc, "#forget-failed").hidden = forgotten;
-    find(doc, "#storage-notice").hidden = false;
-  }
-
-  /** Render the review into `doc` and wire its controls. */
+  /** Render the page's review into `doc` through `mount`, kept in storage. */
   function init(/** @type {Document} */ doc, /** @type {PageWindow} */ win) {
     const data = readData(doc);
     if (data === null) {
-      find(doc, "#unreadable").hidden = false;
+      view.find(doc, "#unreadable").hidden = false;
       return;
     }
-    const storage = openStorage(win);
-    const { answers, ok } = loadAnswers(storage, data.review_sha256);
-    dropUnfit(data.entries, answers);
-    /** @type {Page} */
-    const page = { doc, win, data, storage, answers };
-    find(doc, "#storage-notice").hidden = ok;
-    renderNotShown(page);
-    const slots = data.entries.map((entry, index) => {
-      const part = make(doc, "section", { class: "entry" });
-      return { page, entry, index, part };
-    });
-    slots.forEach((slot) => renderEntry(slot));
-    slots.forEach((slot) => wireEntry(slot, slots));
-    find(doc, "#entries").append(...slots.map((slot) => slot.part));
-    find(doc, "#empty").hidden = slots.length > 0;
-    refresh(page, slots, true);
-    const toggle = find(doc, "#only-undecided");
-    toggle.addEventListener("change", () => refresh(page, slots, true));
-    const save = find(doc, "#save-picks");
-    save.addEventListener("click", () => savePicks(page));
-    const forget = find(doc, "#forget-picks");
-    forget.addEventListener("click", () => forgetPicks(page));
+    const hooks = storageHooks(doc, win, data.review_sha256);
+    mount(/** @type {HTMLElement} */ (doc.body), data, hooks);
   }
 
   /** Run `init` where there is a page; false where there is none. */
@@ -489,6 +312,7 @@
     init,
     isAnswer,
     loadAnswers,
+    mount,
     openStorage,
     readData,
     saveAnswers,

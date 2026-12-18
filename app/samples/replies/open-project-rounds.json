@@ -1,0 +1,39 @@
+{
+  "id": "r-6",
+  "ok": true,
+  "reply": {
+    "schema": 1,
+    "action": "open-project",
+    "exit": 0,
+    "report": "opened the project <project folder>\n",
+    "warnings": [],
+    "result": {
+      "project": {
+        "schema": 1,
+        "lists": "lists",
+        "excludes": [],
+        "survey": {},
+        "resolve": {},
+        "export": {},
+        "ticks": {},
+        "stages": {}
+      },
+      "inputs": {
+        "rules.toml": "b6050b5564b46159adc2a5009d1ea0e71054a349372b3b378ef76e13993279a0",
+        "overrides.toml": null,
+        "export.toml": "c438d96cfa7dc4914fa75d0c7f6721a062f05341b9f6177abdcf156b4306042e"
+      },
+      "rounds": {
+        "letterboxd": [
+          "round-002",
+          "round-001"
+        ],
+        "goodreads": [
+          "round-001"
+        ]
+      },
+      "stages": {},
+      "adopted": false
+    }
+  }
+}

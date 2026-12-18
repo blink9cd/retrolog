@@ -41,6 +41,7 @@ _MIN_TESTS_BY_FILE: dict[str, int] = {
     "test_cli.py": 28,
     "test_cli_usage.py": 14,
     "test_shared.py": 4,
+    "test_write_durable.py": 5,
 }
 # This module's OWN tests: the guards below, which are the only reason the file exists.
 # Kept apart from the grouped floors rather than summed into one total, so no amount of

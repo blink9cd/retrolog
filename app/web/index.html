@@ -1,0 +1,498 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'"
+    />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <meta
+      name="description"
+      content="Run retrolog's survey, parse, resolve, review, and export rounds on one project folder, manage project and app settings, and hand the import files over only through a checked, confirmed, and recorded handover."
+    />
+    <title>Retrolog</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="css/app.css" />
+    <link rel="stylesheet" href="css/frame.css" />
+    <script defer src="vendor/review_storage.js"></script>
+    <script defer src="vendor/review_view.js"></script>
+    <script defer src="vendor/review.js"></script>
+    <script type="module" src="js/main.js"></script>
+  </head>
+  <body>
+    <header class="toolbar">
+      <h1 class="app-title">Retrolog</h1>
+      <button type="button" id="project-new">New project</button>
+      <button type="button" id="project-open">Open project</button>
+      <span id="project-name" class="project-name">No project open</span>
+    </header>
+    <div class="notice-region" role="status" aria-live="polite">
+      <div id="settings-notice" class="notice" hidden>
+        <div class="notice-text">
+          <p id="settings-notice-headline" class="notice-headline"></p>
+          <p id="settings-notice-detail" class="notice-detail" hidden></p>
+        </div>
+        <button
+          type="button"
+          id="settings-notice-action"
+          class="notice-action"
+          hidden
+        ></button>
+        <button
+          type="button"
+          id="settings-notice-dismiss"
+          class="notice-dismiss"
+          aria-label="Dismiss"
+        >
+          <span aria-hidden="true">×</span>
+        </button>
+      </div>
+      <div id="notice" class="notice" hidden>
+        <div class="notice-text">
+          <p id="notice-headline" class="notice-headline"></p>
+          <p id="notice-detail" class="notice-detail" hidden></p>
+        </div>
+        <button
+          type="button"
+          id="notice-action"
+          class="notice-action"
+          hidden
+        ></button>
+        <button
+          type="button"
+          id="notice-dismiss"
+          class="notice-dismiss"
+          aria-label="Dismiss"
+        >
+          <span aria-hidden="true">×</span>
+        </button>
+      </div>
+    </div>
+    <div id="problem" class="problem" role="alert" hidden>
+      <p id="problem-text"></p>
+      <button type="button" id="problem-dismiss">Dismiss</button>
+    </div>
+    <section
+      id="empty-prompt"
+      class="empty-prompt"
+      aria-labelledby="empty-heading"
+    >
+      <h2 id="empty-heading">Open a project folder, or start a new one.</h2>
+      <div class="empty-actions">
+        <button type="button" id="empty-new">New project</button>
+        <button type="button" id="empty-open">Open project</button>
+      </div>
+    </section>
+    <section
+      id="view-settings"
+      class="settings-view"
+      aria-labelledby="settings-heading"
+      hidden
+    >
+      <div class="settings-header">
+        <h2 id="settings-heading" tabindex="-1">Settings</h2>
+        <button type="button" id="settings-done">Done</button>
+      </div>
+      <h3 id="settings-project-heading" tabindex="-1">This project</h3>
+      <p id="settings-no-project" class="hint">
+        Open a project to change project settings.
+      </p>
+      <div id="settings-project-controls" hidden>
+        <dl class="facts">
+          <dt>Folder</dt>
+          <dd>
+            <code id="project-folder"></code>
+            <button type="button" id="project-reveal" disabled>
+              Show in Finder
+            </button>
+          </dd>
+          <dt>Lists folder</dt>
+          <dd>
+            <code id="project-lists"></code>
+            <button type="button" id="lists-choose" disabled>
+              Choose lists folder…
+            </button>
+          </dd>
+        </dl>
+        <label for="project-excludes">Excludes, one pattern per line</label>
+        <textarea
+          id="project-excludes"
+          class="excludes"
+          rows="3"
+          spellcheck="false"
+          disabled
+        ></textarea>
+        <button type="button" id="excludes-save" disabled>Save excludes</button>
+      </div>
+      <h3>App</h3>
+      <h4 id="token-heading" tabindex="-1">TMDb token</h4>
+      <p id="token-status"></p>
+      <div id="token-setup" hidden>
+        <p class="hint">
+          Run these in Terminal. The token is typed at a hidden prompt, so it
+          never reaches the command line, the shell history, or this app.
+        </p>
+        <pre
+          id="token-lines"
+          class="code-block"
+          tabindex="0"
+          aria-labelledby="token-heading"
+        ></pre>
+        <button type="button" id="token-copy">Copy setup lines</button>
+      </div>
+      <h3>Config files</h3>
+      <ul id="config-files" class="config-files"></ul>
+    </section>
+    <div id="workspace" class="workspace" inert hidden>
+      <nav class="stages" aria-label="Stages">
+        <h2 class="nav-heading">Runs</h2>
+        <ul class="stage-list">
+          <li>
+            <button type="button" id="nav-survey" data-stage="survey">
+              <span class="stage-name">Survey</span>
+              <span class="state-dot" aria-hidden="true"></span>
+              <span class="stage-state"></span>
+              <span class="stage-counts"></span>
+              <span class="stale-mark" hidden>Stale</span>
+            </button>
+          </li>
+          <li>
+            <button type="button" id="nav-parse" data-stage="parse">
+              <span class="stage-name">Parse</span>
+              <span class="state-dot" aria-hidden="true"></span>
+              <span class="stage-state"></span>
+              <span class="stage-counts"></span>
+              <span class="stale-mark" hidden>Stale</span>
+            </button>
+          </li>
+          <li>
+            <button
+              type="button"
+              id="nav-resolve-film"
+              data-stage="resolve-film"
+            >
+              <span class="stage-name">Resolve films</span>
+              <span class="state-dot" aria-hidden="true"></span>
+              <span class="stage-state"></span>
+              <span class="stage-counts"></span>
+              <span class="stale-mark" hidden>Stale</span>
+            </button>
+          </li>
+          <li>
+            <button
+              type="button"
+              id="nav-resolve-book"
+              data-stage="resolve-book"
+            >
+              <span class="stage-name">Resolve books</span>
+              <span class="state-dot" aria-hidden="true"></span>
+              <span class="stage-state"></span>
+              <span class="stage-counts"></span>
+              <span class="stale-mark" hidden>Stale</span>
+            </button>
+          </li>
+          <li>
+            <button type="button" id="nav-review-film" data-review="film">
+              <span class="stage-name">Review films</span>
+              <span class="stage-counts"></span>
+            </button>
+          </li>
+          <li>
+            <button type="button" id="nav-review-book" data-review="book">
+              <span class="stage-name">Review books</span>
+              <span class="stage-counts"></span>
+            </button>
+          </li>
+          <li>
+            <button
+              type="button"
+              id="nav-export-letterboxd"
+              data-export="letterboxd"
+            >
+              <span class="stage-name">Export Letterboxd</span>
+              <span class="state-dot" aria-hidden="true"></span>
+              <span class="stage-state"></span>
+              <span class="stage-counts"></span>
+              <span class="stale-mark" hidden>Stale</span>
+            </button>
+          </li>
+          <li>
+            <button
+              type="button"
+              id="nav-export-goodreads"
+              data-export="goodreads"
+            >
+              <span class="stage-name">Export Goodreads</span>
+              <span class="state-dot" aria-hidden="true"></span>
+              <span class="stage-state"></span>
+              <span class="stage-counts"></span>
+              <span class="stale-mark" hidden>Stale</span>
+            </button>
+          </li>
+        </ul>
+      </nav>
+      <main class="views">
+        <section id="view-run" aria-labelledby="run-heading">
+          <h2 id="run-heading">Survey</h2>
+          <p id="run-last" class="hint"></p>
+          <div class="button-row run-controls">
+            <button type="button" id="run-start">Run</button>
+            <button type="button" id="run-stop" disabled>Stop</button>
+            <span id="run-elapsed" class="elapsed"></span>
+            <button type="button" id="run-copy">Copy command</button>
+          </div>
+          <p id="run-blocked" class="message"></p>
+          <p id="run-refusal" class="message refusal"></p>
+          <div id="run-toml-error" class="toml-error-box" hidden>
+            <p id="run-toml-error-headline" class="refusal"></p>
+            <pre
+              id="run-toml-error-detail"
+              class="code-block"
+              tabindex="0"
+              aria-labelledby="run-toml-error-headline"
+            ></pre>
+            <button type="button" id="run-toml-error-open">
+              Open in Editor
+            </button>
+          </div>
+          <div id="run-token" class="token-box" hidden>
+            <p id="run-token-status"></p>
+            <pre
+              id="run-token-lines"
+              class="code-block"
+              tabindex="0"
+              aria-labelledby="run-token-status"
+            ></pre>
+            <button type="button" id="run-token-copy">Copy setup lines</button>
+          </div>
+          <div id="run-cut" class="reveal-line" hidden>
+            <p id="run-cut-text"></p>
+            <button type="button" id="run-cut-reveal">Show in Finder</button>
+          </div>
+          <code id="run-command" class="command-text"></code>
+          <p>
+            <span class="label">Outcome:</span>
+            <span id="run-outcome"></span>
+          </p>
+          <p id="run-note" class="hint"></p>
+          <h3 id="kinds-heading" hidden>Review items</h3>
+          <table id="run-kinds" aria-labelledby="kinds-heading" hidden>
+            <thead>
+              <tr>
+                <th scope="col">Kind</th>
+                <th scope="col">Count</th>
+                <th scope="col">What to do</th>
+              </tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+          <h3 id="report-heading" hidden>Report</h3>
+          <pre
+            id="run-report"
+            class="code-block"
+            hidden
+            tabindex="0"
+            aria-labelledby="report-heading"
+          ></pre>
+        </section>
+        <section id="view-review" aria-labelledby="review-heading" hidden>
+          <h2 id="review-heading">Review films</h2>
+          <p id="review-status" class="message" aria-live="polite"></p>
+          <div id="review-page" class="reveal-line" hidden>
+            <p id="review-page-text"></p>
+            <code id="review-page-command" class="command-text"></code>
+            <button type="button" id="review-page-copy" hidden>
+              Copy command
+            </button>
+            <button type="button" id="review-page-reveal">
+              Show in Finder
+            </button>
+          </div>
+          <!-- Review mount draws into this host using these ids. -->
+          <div id="review-host" hidden>
+            <p id="progress" class="hint" aria-live="polite"></p>
+            <p id="not-shown" class="hint" hidden>
+              Not shown here: <span id="not-shown-counts"></span>. Fix the
+              errors by editing overrides.toml by hand, as the review's
+              review.md describes; applied overrides need nothing.
+            </p>
+            <div class="button-row">
+              <label class="toggle">
+                <input type="checkbox" id="only-undecided" />
+                Show only undecided
+              </label>
+              <button type="button" id="forget-picks">
+                Forget saved answers
+              </button>
+            </div>
+            <p id="empty" class="hint" hidden>Nothing to decide.</p>
+            <div id="entries" class="entries"></div>
+          </div>
+          <div class="button-row">
+            <button type="button" id="review-apply" disabled>
+              Apply picks
+            </button>
+            <button type="button" id="review-stop" hidden>Stop</button>
+            <button type="button" id="review-rerun" hidden>
+              Run resolve again
+            </button>
+          </div>
+        </section>
+        <section id="view-export" aria-labelledby="export-heading" hidden>
+          <h2 id="export-heading">Export Letterboxd</h2>
+          <p id="export-last" class="hint"></p>
+          <dl class="facts">
+            <dt>Account export</dt>
+            <dd>
+              <code id="export-account"></code>
+              <button type="button" id="export-account-choose">
+                Choose account export…
+              </button>
+            </dd>
+          </dl>
+          <div class="button-row">
+            <button type="button" id="export-dry">Dry run</button>
+            <button type="button" id="export-round">Run round</button>
+            <button type="button" id="export-test">Run test film</button>
+            <button type="button" id="export-stop" disabled>Stop</button>
+          </div>
+          <p id="export-blocked" class="message"></p>
+          <div class="button-row">
+            <button type="button" id="export-copy-dry">
+              Copy dry-run command
+            </button>
+            <button type="button" id="export-copy-test">
+              Copy test film command
+            </button>
+          </div>
+          <code id="export-command" class="command-text"></code>
+          <p id="export-refusal" class="message refusal"></p>
+          <div id="export-toml-error" class="toml-error-box" hidden>
+            <p id="export-toml-error-headline" class="refusal"></p>
+            <pre
+              id="export-toml-error-detail"
+              class="code-block"
+              tabindex="0"
+              aria-labelledby="export-toml-error-headline"
+            ></pre>
+            <button type="button" id="export-toml-error-open">
+              Open in Editor
+            </button>
+          </div>
+          <p>
+            <span class="label">Outcome:</span>
+            <span id="export-outcome"></span>
+          </p>
+          <h3 id="export-kinds-heading" hidden>Review items</h3>
+          <table
+            id="export-kinds"
+            aria-labelledby="export-kinds-heading"
+            hidden
+          >
+            <thead>
+              <tr>
+                <th scope="col">Kind</th>
+                <th scope="col">Count</th>
+                <th scope="col">What to do</th>
+              </tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+          <ul id="export-files" class="counts" aria-label="Files"></ul>
+          <div id="export-cut" class="reveal-line" hidden>
+            <p id="export-cut-text"></p>
+            <button type="button" id="export-cut-reveal">Show in Finder</button>
+          </div>
+          <h3 id="export-report-heading" hidden>Report</h3>
+          <pre
+            id="export-report"
+            class="code-block"
+            hidden
+            tabindex="0"
+            aria-labelledby="export-report-heading"
+          ></pre>
+          <div id="export-tools" class="tool-lines">
+            <h3>Before the import: probe (optional)</h3>
+            <p class="hint">
+              Probe asks Letterboxd about each film in the round, to find the
+              ones it does not have. Letterboxd's terms of use forbid automated
+              access to the site without its permission, so whether to run it is
+              your decision; this app never runs it.
+            </p>
+            <button type="button" id="probe-copy">Copy probe command</button>
+            <h3>After the import: restore</h3>
+            <p class="hint">
+              Restore rebuilds the diary entries you deleted before importing,
+              so they top the activity feed again. Choose the account export you
+              kept from before the deletion; this app never runs it.
+            </p>
+            <button type="button" id="restore-copy">
+              Copy restore command
+            </button>
+            <code id="tools-command" class="command-text"></code>
+          </div>
+          <h3 id="handover-heading">Handover</h3>
+          <p class="hint">
+            The round's files are held: the only way to them from here is the
+            handover, once every gate below passes.
+          </p>
+          <div class="button-row">
+            <label for="handover-round">Round</label>
+            <select id="handover-round" class="round-name"></select>
+            <button type="button" id="handover-check">Check the gates</button>
+          </div>
+          <p id="handover-already" class="message refusal"></p>
+          <table id="handover-gates" aria-labelledby="handover-heading">
+            <thead>
+              <tr>
+                <th scope="col">Gate</th>
+                <th scope="col">Check</th>
+                <th scope="col">State</th>
+                <th scope="col">Tick</th>
+              </tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+          <div id="handover-cut" class="reveal-line" hidden>
+            <p id="handover-cut-text"></p>
+            <button type="button" id="handover-cut-reveal">
+              Show in Finder
+            </button>
+          </div>
+          <div class="button-row">
+            <button type="button" id="handover-go" disabled>
+              Hand over files…
+            </button>
+          </div>
+          <p id="handover-result" class="message" aria-live="polite"></p>
+          <div id="fresh" hidden>
+            <h3>Confirm against a fresh account export</h3>
+            <p class="hint">
+              After importing, download a fresh account export and choose it: a
+              dry run on it should leave nothing to send. Anything it would
+              still send is the thing to look at.
+            </p>
+            <div class="button-row">
+              <button type="button" id="fresh-choose">
+                Choose fresh export…
+              </button>
+              <button type="button" id="fresh-run">Run the check</button>
+            </div>
+            <pre
+              id="fresh-report"
+              class="code-block"
+              tabindex="0"
+              aria-label="The check's report"
+            ></pre>
+          </div>
+        </section>
+      </main>
+    </div>
+    <!-- Hidden placeholder for review.js standalone auto-start. -->
+    <div hidden>
+      <p id="unreadable">The review tool found no review on this page.</p>
+    </div>
+  </body>
+</html>

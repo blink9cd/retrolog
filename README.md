@@ -8,10 +8,13 @@ read such a folder without changing it, turn its lines into dated, rated rows by
 you write, match each title to a catalog entry, and write Letterboxd import files for
 the films or a Goodreads import file for the books.
 
+![A Retrolog Review card asking which of two films titled Solaris a log line means](docs/retrolog-review.webp)
+
 ## The pipeline
 
 | Step | Tool | Reads | Writes |
 | --- | --- | --- | --- |
+| 0. init | `retrolog_init` | optional target folder (`--out`) | commented starter `rules.toml` and `export.toml` copied atomically outside any git work tree |
 | 1. survey | `retrolog_survey` | the folder of lists | a report of which formats and rating conventions each part of the folder uses, with sample lines |
 | 2. parse | `retrolog_parse` | the folder, and a rules file you write from the survey | one CSV per medium and year, and a review list of every line it could not read cleanly |
 | 3. resolve | `retrolog_resolve` | parse's CSVs, and an optional overrides file | the same CSVs with a catalog id added to each row (TMDb for films, Open Library for books), and a review list of titles it could not settle alone |
@@ -50,7 +53,9 @@ running), and `bounded_fetch` (resolve's HTTPS fetch, bounded in size and time, 
 request, which reports a redirect instead of following it and reads no body).
 `bounded_run` appends `stdio_utf8`'s folder for its own import as well. A fifth folder,
 `live_pid_guard`, is used only by `bounded_run`'s own tests, to clean up the processes
-they start; no tool imports it.
+they start; no tool imports it. To support the optional macOS Dock app under `app/`,
+`page_app_kit` and its supporting vendored libraries also sit beside the tools at the
+repository root.
 
 Four tools' `src/` folders double as the project's shared modules. As the code
 imports them:
@@ -118,21 +123,19 @@ system-wide `pip install`:
 python3.12 -m venv .venv
 # shellcheck source=/dev/null # the activate script exists only once the line above has run
 source .venv/bin/activate
-python -c "import tomllib; print(*tomllib.load(open('pyproject.toml', 'rb'))['project']['dependencies'])" | xargs python -m pip install
-python -c "import tomllib; print(*tomllib.load(open('pyproject.toml', 'rb'))['project']['optional-dependencies']['test'])" | xargs python -m pip install
+pip install .
 ```
 
-The commands below assume the venv is active, so `python`
-is the venv's interpreter. The second install line is needed
-only to run the tests.
+To also install the test dependencies (`hypothesis`), run `pip install '.[test]'` instead
+of `pip install .`.
 
-The tree is not an installable package, so the two lines read the exact versions pinned in
-`pyproject.toml` and install those: `python-docx` and `lxml`, which the survey and parse
-read `.docx` files with, and for the tests `hypothesis`. Everything else, the network
-lookups included, uses the standard library. The first line names `python3.12` because
+The commands below assume the venv is active, so `python` is the venv's interpreter.
+Installing puts no code into `site-packages`: it installs the exact runtime dependencies
+pinned in `pyproject.toml` (`python-docx` and `lxml`, for reading `.docx` files), while
+everything else uses the standard library. The first line names `python3.12` because
 macOS's own `python3` is older; any 3.12 or newer works. On Windows, activate with
-`.venv\Scripts\activate` and install the same pinned versions with `python -m pip install`
-by hand. Activate the venv again in each new shell.
+`.venv\Scripts\activate` and run the same `pip install .` command. Activate the venv
+again in each new shell.
 
 Reading a `.doc` file needs a converter: macOS's `textutil`, or LibreOffice's
 `soffice` on any system. `.txt` and `.docx` files need neither.
@@ -180,8 +183,7 @@ export WORK=../retrolog-work
   write inside either. A folder beside the clone works, as long as the clone's parent is
   not itself a repository.
 
-Lay it out like this, and create `review/` yourself: the review tool does not create its
-output folder, while the others do.
+Lay it out like this (the review tool creates `review/` automatically, like the others):
 
 ```text
 $WORK/
@@ -195,9 +197,9 @@ $WORK/
   resolved-books/  exported-books/   the same for books ("Books on Goodreads")
 ```
 
-The three `.toml` files are yours to write. `rules.toml` and `export.toml` start as
-copies of the invented examples in parse's and export's `samples/` folders (steps 2
-and 5). `overrides.toml` does not: it starts as the first round's file from the review
+The three `.toml` files are yours to write. `retrolog_init` (step 0 below) copies
+commented starters for `rules.toml` and `export.toml` from parse's and export's
+`samples/` folders, or you can copy them by hand in steps 2 and 5. `overrides.toml` has no starter: it starts as the first round's file from the review
 page (step 4), and `retrolog_resolve/samples/overrides.example.toml` is a reference for its
 format only, since copying it would add the sample's titles to your run. Step 3 reads
 it as `--overrides "$WORK/overrides.toml"`. All three name titles and rating codes from
@@ -216,7 +218,7 @@ does rather than one run from start to end. Write everything into a fresh folder
 every git work tree, such as one from `mktemp -d`:
 
 ```bash
-TRY="$(mktemp -d "${TMPDIR:-/tmp}/media_retrolog.XXXXXX")"
+TRY="$(mktemp -d "${TMPDIR:-/tmp}/retrolog.XXXXXX")"
 python -I retrolog_survey/samples/build_sample_tree.py --out "$TRY/survey-lists"
 python -I retrolog_survey/retrolog_survey.py --path "$TRY/survey-lists" --out "$TRY/survey" --no-convert
 python -I retrolog_parse/samples/build_parse_tree.py --out "$TRY/parse-lists"
@@ -261,6 +263,18 @@ beside its `letterboxd-restore.csv`. Open `$TRY/review.html` in a browser to
 see the review page. Each sample's `README.md` lists what its tool prints and what the
 output shows.
 
+### 0. Initialize the starter config files
+
+Create `$WORK` (if needed) with commented starter copies of `rules.toml` and
+`export.toml`:
+
+```bash
+python -I retrolog_init/retrolog_init.py --out "$WORK"
+```
+
+`retrolog_init` refuses to write inside a git work tree and refuses to overwrite
+existing files unless you pass `--force`.
+
 ### 1. Survey the lists
 
 ```bash
@@ -272,7 +286,8 @@ part of the folder uses.
 
 ### 2. Write the rules, then parse
 
-Copy `retrolog_parse/samples/rules.example.toml` to `$WORK/rules.toml` and describe
+Edit `$WORK/rules.toml` (created in step 0, or copied from
+`retrolog_parse/samples/rules.example.toml`) and describe
 your lists' conventions in it, using the survey's sample lines.
 `retrolog_parse/retrolog_parse.md` ("The rules file") explains each key. Then run:
 
@@ -329,8 +344,10 @@ python -I retrolog_review/retrolog_review.py --mode overrides --review "$WORK/re
 
 Run step 3 again with `--overrides`, and repeat this step until the review lists
 nothing you have not decided. For a title TMDb lacks, pick **None of these**: it becomes
-`unresolvable = true`, and export sends it by title. When you are done, press **Forget
-stored picks** on the page.
+`unresolvable = true`, and export sends it by title. To exclude an entry from lookup and
+import altogether, pick **Skip (do not import)**: it writes `skip = true`, and
+`retrolog_resolve` marks it `skipped` so `retrolog_export` drops it. When you are done,
+press **Forget stored picks** on the page.
 
 **Check a sample of the settled films too.** A single exact title with enough TMDb votes
 is accepted without review, and can still be a remake, a sequel, or another film of the
@@ -340,7 +357,8 @@ film; to fix one, add a film override for it by hand
 
 ### 5. Write the export config
 
-Copy `retrolog_export/samples/export.example.toml` to `$WORK/export.toml`. The
+Edit `$WORK/export.toml` (created in step 0, or copied from
+`retrolog_export/samples/export.example.toml`). The
 decisions in it are yours, and `retrolog_export/retrolog_export.md` ("The export
 config") explains each key:
 
@@ -550,11 +568,12 @@ export doc: clearing its date alone leaves it counted as read.
 
 ## Running the tests
 
-Each folder has one test file at its top that runs its whole suite:
+Each folder has one test file at its top (plus `app/rl_app/test_rl_app.py` for the Dock
+app's backend) that runs its whole suite:
 
 ```bash
 (
-  for suite in */test_*.py; do
+  for suite in */test_*.py app/rl_app/test_*.py; do
     python -I "$suite" || { echo "FAILED: $suite" >&2; exit 1; }
   done
 )
@@ -577,6 +596,12 @@ named `test_fuzz_<function>`, that runs it on generated input.
 A few survey, parse, and review tests run macOS's `textutil` and `git` (the review tests
 run only `git`) on files they create in a temporary folder; on a system without them,
 those tests skip themselves.
+
+## macOS Dock app
+
+On macOS, `app/` ships a native Dock app that wraps the pipeline and the review page in a
+local window. A pre-rendered `app/icon/AppIcon.icns` is committed beside the SVGs, so
+installing does not require Inkscape. See `app/app.md` for signing and install steps.
 
 ## Credits
 

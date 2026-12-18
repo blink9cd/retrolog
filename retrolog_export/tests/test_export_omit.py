@@ -312,7 +312,8 @@ class SelectOmitTest(unittest.TestCase):
     def test_omitted_follows_the_error_kinds_and_is_not_one(self) -> None:
         position = export_select.REVIEW_KINDS.index("omitted")
         self.assertEqual(export_select.REVIEW_KINDS[position - 1], "held-no-title")
-        self.assertEqual(export_select.REVIEW_KINDS[position + 1], "on-service")
+        self.assertEqual(export_select.REVIEW_KINDS[position + 1], "skipped")
+        self.assertEqual(export_select.REVIEW_KINDS[position + 2], "on-service")
         self.assertNotIn("omitted", export_select.ERROR_KINDS)
 
     @settings(deadline=None)

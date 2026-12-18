@@ -17,11 +17,8 @@ from __future__ import annotations
 from collections.abc import Sequence
 
 from export_output import entry_order
-from export_select import Film, review_entry
+from export_select import LOGGED_NO_STARS, Film, review_entry
 from export_services import ServiceSpec
-
-# The review kind of a film the account already logged, sent without stars.
-_LOGGED = "logged-no-stars"
 
 
 def any_tagged[C, A](spec: ServiceSpec[C, A], rows: Sequence[Sequence[str]]) -> bool:
@@ -46,6 +43,6 @@ def pick_test_film(films: Sequence[Film], tagged: Sequence[bool]) -> int | None:
         logged,
         key=lambda index: (
             not tagged[index],
-            entry_order(review_entry(films[index], _LOGGED)),
+            entry_order(review_entry(films[index], LOGGED_NO_STARS)),
         ),
     )

@@ -186,6 +186,7 @@ test("isAnswer accepts exactly the answer shapes a pick may hold", () => {
   const good = [
     "keep",
     { unresolvable: true },
+    { skip: true },
     { tmdb_id: "1" },
     { ol_work: "/works/OL1W", isbn13: "9780000000002" },
     { isbn13: "0000000000" },
@@ -200,7 +201,10 @@ test("isAnswer accepts exactly the answer shapes a pick may hold", () => {
     [],
     {},
     { unresolvable: false },
+    { skip: false },
     { unresolvable: true, tmdb_id: "1" },
+    { skip: true, tmdb_id: "1" },
+    { unresolvable: true, skip: true },
     { tmdb_id: "1", ol_work: "/works/OL1W" },
     { tmdb_id: "1", isbn13: "0000000000" },
     { tmdb_id: "1", ol_work: "/works/OL1W", isbn13: "0000000000" },

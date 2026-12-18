@@ -1,0 +1,40 @@
+{
+  "id": "r-5",
+  "ok": true,
+  "reply": {
+    "schema": 1,
+    "action": "run-parse",
+    "exit": 2,
+    "report": "retrolog_parse.py: invalid --rules: ratings: unknown key 'split_marker'\n",
+    "warnings": [],
+    "result": {
+      "exit": 2,
+      "outcome": "refused",
+      "project": {
+        "schema": 1,
+        "lists": "lists",
+        "excludes": [],
+        "survey": {},
+        "resolve": {},
+        "export": {},
+        "ticks": {},
+        "stages": {
+          "parse": {
+            "outcome": "refused",
+            "at": "2026-12-15T10:00:00Z",
+            "inputs": "2fdf0f64e1a0c99675ac5c8c07627dfa2f1ea5747c6d253c118c2e38ecd26699"
+          }
+        }
+      },
+      "inputs": {
+        "rules.toml": "2fdf0f64e1a0c99675ac5c8c07627dfa2f1ea5747c6d253c118c2e38ecd26699",
+        "overrides.toml": null,
+        "export.toml": "c438d96cfa7dc4914fa75d0c7f6721a062f05341b9f6177abdcf156b4306042e"
+      },
+      "rounds": {
+        "letterboxd": [],
+        "goodreads": []
+      }
+    }
+  }
+}

@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.4.0 - 2026-12-17
+
+### Added
+
+- `retrolog_resolve`, `retrolog_review`, and `retrolog_export`: added a **Skip (do not
+  import)** (`skip = true`) override choice so an entry can be excluded from lookup and
+  import directly during review (marked `resolve_status = "skipped"` and omitted from
+  Letterboxd and Goodreads exports).
+- `retrolog_init`: new command writing commented starter `rules.toml` and `export.toml`
+  into `--out` (creating missing parent directories after checking the folder is outside
+  any git work tree; exits `1` without writing if either file exists unless `--force` is
+  passed).
+- macOS Dock app (`app/`): now included alongside a pre-rendered
+  `app/icon/AppIcon.icns`, so installing does not require Inkscape (see `app/app.md`).
+
+### Changed
+
+- `retrolog_review`: automatically creates missing parent directories for `--out` in both
+  `page` and `overrides` modes (after verifying the destination lies outside any git work
+  tree), matching the other tools.
+- Added `[build-system]` (`setuptools`) and `[tool.setuptools] packages = []` to
+  `pyproject.toml` so `pip install .` and `pip install '.[test]'` install the pinned
+  dependencies directly on every platform (replacing the `tomllib` / `xargs` one-liner).
+
 ## 0.3.1 - 2026-12-07
 
 ### Fixed

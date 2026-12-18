@@ -153,6 +153,16 @@ class LineOverrideTest(RowsCase):
             ],
         )
 
+    def test_a_line_override_with_skip_marks_the_row_skipped(self) -> None:
+        row = input_row("Metropolis", medium="film", source_file="10/seen.txt", line=7)
+        rows, review = self.run_all([row], overrides_of(self._FILM + "skip = true"))
+        self.assertEqual(self.status(rows[0]), ("skipped", "", "", ""))
+        self.assertEqual(self.tmdb_titles(rows[0]), ("", ""))
+        self.assertEqual(self.fetch.calls, [])
+        self.assertEqual(kinds(review), [("override-applied", "Metropolis")])
+        self.assertEqual(review[0].detail, "overrides[0]: skip")
+        self.assertFalse(review[0].error)
+
     def test_a_line_override_on_an_empty_line_is_unused(self) -> None:
         _, review = self.run_all([], overrides_of(self._FILM + "unresolvable = true"))
         unused = review[0]
@@ -241,6 +251,15 @@ class TitleOverrideTest(RowsCase):
         out, review = self.run_all([row], overrides)
         self.assertEqual(self.status(out[0]), ("override", "", "", ""))
         self.assertIn("unresolvable", review[0].detail)
+
+    def test_skip_is_skipped_with_no_id_or_lookup(self) -> None:
+        row = input_row("Moby Dick")
+        overrides = overrides_of('medium = "book"\ntitle = "Moby Dick"\nskip = true')
+        out, review = self.run_all([row], overrides)
+        self.assertEqual(self.status(out[0]), ("skipped", "", "", ""))
+        self.assertEqual(self.fetch.calls, [])
+        self.assertEqual(kinds(review), [("override-applied", "Moby Dick")])
+        self.assertEqual(review[0].detail, "overrides[0]: skip")
 
     def test_a_title_override_of_the_other_medium_does_not_apply(self) -> None:
         row = input_row("Metropolis", medium="film")

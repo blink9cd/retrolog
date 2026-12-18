@@ -1,0 +1,1 @@
+{"schema": 1, "action": "validate-toml", "exit": 2, "report": "ratings: unknown key 'split_marker'\n", "warnings": [], "result": {"ok": false, "error": "ratings: unknown key 'split_marker'"}}

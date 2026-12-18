@@ -163,6 +163,59 @@ class MemberLimitTest(_ZipCase):
         with self.assertRaises(export_account.AccountError):
             export_account.read_account(self.path)
 
+    def test_duplicate_members_decompress_only_the_final_entry(self) -> None:
+        buffer = io.BytesIO()
+        with zipfile.ZipFile(buffer, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+            archive.writestr("watched.csv", account_csv([("Old Film", "1950")]))
+            archive.writestr("watched.csv", account_csv([("Old Film Two", "1951")]))
+            archive.writestr("watched.csv", account_csv([("Metropolis", "1927")]))
+        self.path.write_bytes(buffer.getvalue())
+        opened: list[str] = []
+        real_open = zipfile.ZipFile.open
+
+        def tracked_open(
+            self_zip: zipfile.ZipFile, name: zipfile.ZipInfo | str, *args: object
+        ) -> io.BufferedIOBase:
+            opened.append(name.filename if isinstance(name, zipfile.ZipInfo) else name)
+            return real_open(self_zip, name, *args)  # type: ignore[arg-type, return-value]
+
+        with mock.patch.object(zipfile.ZipFile, "open", tracked_open):
+            account = export_account.read_account(self.path)
+        self.assertEqual(opened, ["watched.csv"])
+        self.assertIn(FilmKey("metropolis", 1927), account.watched)
+        self.assertNotIn(FilmKey("old film", 1950), account.watched)
+
+    def test_cumulative_uncompressed_limit_is_enforced(self) -> None:
+        self.path.write_bytes(_EXPORT)
+        with (
+            mock.patch.object(export_account, "TOTAL_LIMIT", 40),
+            self.assertRaisesRegex(
+                export_account.AccountError, "uncompressed files exceed 40 bytes"
+            ),
+        ):
+            export_account.read_account(self.path)
+        real_infolist = zipfile.ZipFile.infolist
+
+        def zero_sizes(self_zip: zipfile.ZipFile) -> list[zipfile.ZipInfo]:
+            infos = real_infolist(self_zip)
+            for info in infos:
+                info.file_size = 0
+            return infos
+
+        with (
+            mock.patch.object(export_account, "TOTAL_LIMIT", 40),
+            mock.patch.object(
+                zipfile.ZipFile,
+                "open",
+                side_effect=lambda *_a, **_k: io.BytesIO(b"x" * 50),
+            ),
+            mock.patch.object(zipfile.ZipFile, "infolist", zero_sizes),
+            self.assertRaisesRegex(
+                export_account.AccountError, "uncompressed files exceed 40 bytes"
+            ),
+        ):
+            export_account.read_account(self.path)
+
 
 # Up to eight byte overwrites anywhere in the export, then an optional cut.
 # Longer than csv's default field limit of 131072 characters.

@@ -186,9 +186,7 @@ class _Tally:
         )
 
 
-# ---------------------------------------------------------------------------
 # Rule 1: line overrides
-# ---------------------------------------------------------------------------
 
 
 def _names(override: ResolveOverride, row: InputRow) -> bool:
@@ -207,16 +205,15 @@ def _apply_line_overrides(tally: _Tally, overrides: Sequence[ResolveOverride]) -
         here = at.get((override.file, override.line), [])
         named = [i for i in here if _names(override, tally.rows[i])]
         if named:
-            tally.settle(named, _Outcome("override", override=override))
+            status: Status = "skipped" if override.skip else "override"
+            tally.settle(named, _Outcome(status, override=override))
         elif here:
             tally.mismatched.add(override.index)
             detail = f"overrides[{override.index}] names another title for this line"
             tally.review("override-mismatch", here, detail)
 
 
-# ---------------------------------------------------------------------------
 # Rules 2-4: groups, title overrides and lookups
-# ---------------------------------------------------------------------------
 
 
 def _groups(tally: _Tally) -> dict[_GroupKey, list[int]]:
@@ -288,16 +285,15 @@ def _decide_groups(
     for (medium, title_key, _, _), indexes in _groups(tally).items():
         override = by_title.get((medium, title_key))
         if override is not None:
-            tally.settle(indexes, _Outcome("override", override=override))
+            status: Status = "skipped" if override.skip else "override"
+            tally.settle(indexes, _Outcome(status, override=override))
             continue
         lookup = _lookup(tally.rows[indexes[0]], services)
         tally.settle(indexes, _Outcome(lookup.status, chosen=lookup.chosen))
         _review_lookup(tally, indexes, lookup)
 
 
-# ---------------------------------------------------------------------------
 # Rule 5: an override's details
-# ---------------------------------------------------------------------------
 
 
 def _details_key(override: ResolveOverride | None) -> _DetailsKey | None:
@@ -373,6 +369,8 @@ def _pick_isbn13s(tally: _Tally, services: Services) -> None:
 
 def _override_detail(override: ResolveOverride) -> str:
     """What an applied override set, by key: never the operator's title."""
+    if override.skip:
+        return f"overrides[{override.index}]: skip"
     if override.unresolvable:
         return f"overrides[{override.index}]: unresolvable"
     keys = [key for key in _ID_COLUMNS if getattr(override, key) is not None]

@@ -121,6 +121,9 @@ class LoadOverridesTest(unittest.TestCase):
             _FILM,
             _BOOK + 'isbn13 = "9780306406157"\nunresolvable = true',
             _FILM + 'tmdb_id = "1"\nunresolvable = true',
+            _BOOK + 'isbn13 = "9780306406157"\nskip = true',
+            _FILM + 'tmdb_id = "1"\nskip = true',
+            _FILM + "unresolvable = true\nskip = true",
         ):
             with self.subTest(body=body[-20:]):
                 message = self._refusal(override_toml(body))
@@ -132,6 +135,25 @@ class LoadOverridesTest(unittest.TestCase):
                 body = f"{_FILM}unresolvable = {value}"
                 message = self._refusal(override_toml(body))
                 self.assertIn("overrides[0].unresolvable: must be true", message)
+
+    def test_skip_loads_for_book_and_film(self) -> None:
+        entries = resolve_overrides.load_overrides(
+            override_toml(_BOOK + "skip = true", _FILM + "skip = true")
+        )
+        self.assertEqual([e.medium for e in entries], ["book", "film"])
+        for entry in entries:
+            self.assertTrue(entry.skip)
+            self.assertFalse(entry.unresolvable)
+            self.assertIsNone(entry.isbn13)
+            self.assertIsNone(entry.ol_work)
+            self.assertIsNone(entry.tmdb_id)
+
+    def test_skip_must_be_true(self) -> None:
+        for value in ("false", '"yes"'):
+            with self.subTest(value=value):
+                body = f"{_FILM}skip = {value}"
+                message = self._refusal(override_toml(body))
+                self.assertIn("overrides[0].skip: must be true", message)
 
     def test_override_tmdb_id_on_a_book_is_refused(self) -> None:
         message = self._refusal(override_toml(_BOOK + 'tmdb_id = "1"'))
