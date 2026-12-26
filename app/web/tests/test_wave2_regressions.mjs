@@ -1,4 +1,4 @@
-// Regression tests for Wave 2 audit findings RLG-01, RLG-07, RLG-08, RLG-09, RLG-10.
+// Regression tests for project switching, config editor, excludes, and stale async replies.
 import assert from "node:assert/strict";
 import test from "node:test";
 
@@ -29,7 +29,7 @@ import {
 const FOLDER_B = "/projects/ProjectB";
 const PROJECT_B = { ...PROJECT, excludes: ["*other*"] };
 
-test("RLG-01: switching projects via window-sync closes open config editor", async () => {
+test("switching projects via window-sync closes open config editor", async () => {
   const { win, posted } = startedSettings(
     defaultAnswers({
       "read-config": () =>
@@ -65,7 +65,7 @@ test("RLG-01: switching projects via window-sync closes open config editor", asy
   assert.equal(posted.filter((m) => m.action === "save-config").length, 0);
 });
 
-test("RLG-01: config_editor.save refuses when deps.folder changed after open", async () => {
+test("config_editor.save refuses when deps.folder changed after open", async () => {
   const win = loadPage();
   let currentFolder = FOLDER;
   const calls = [];
@@ -96,7 +96,7 @@ test("RLG-01: config_editor.save refuses when deps.folder changed after open", a
   assert.equal(calls.filter((c) => c.action === "open-file").length, 0);
 });
 
-test("RLG-07: queued exclude from Project A does not leak into Project B on switch", async () => {
+test("queued exclude from Project A does not leak into Project B on switch", async () => {
   const firstSave = deferred();
   const savedFolders = [];
   const { win } = await opened(
@@ -179,7 +179,7 @@ test("RLG-07: queued exclude from Project A does not leak into Project B on swit
   assert.deepEqual(savedFolders, [FOLDER]);
 });
 
-test("RLG-08: linesToMap throws RangeError on missing '=' and all map builders use null prototype", () => {
+test("linesToMap throws RangeError on missing '=' and all map builders use null prototype", () => {
   assert.throws(() => linesToMap("missing_equals"), RangeError);
   assert.throws(() => linesToMap("= no_key"), RangeError);
 
@@ -199,7 +199,7 @@ test("RLG-08: linesToMap throws RangeError on missing '=' and all map builders u
   assert.deepEqual(listMap["__proto__"], ["a", "b"]);
 });
 
-test("RLG-09: stale copyCommand reply after stage switch does not overwrite DOM or clipboard", async () => {
+test("stale copyCommand reply after stage switch does not overwrite DOM or clipboard", async () => {
   const win = loadPage();
   const els = findElements(win.document);
   const cmdReply = deferred();
@@ -241,7 +241,7 @@ test("RLG-09: stale copyCommand reply after stage switch does not overwrite DOM 
   assert.deepEqual(copied, []);
 });
 
-test("RLG-10: same-project window-sync preserves unsaved project-excludes edits", async () => {
+test("same-project window-sync preserves unsaved project-excludes edits", async () => {
   const { win } = startedSettings(
     defaultAnswers({
       "save-project": (req) =>
@@ -295,7 +295,7 @@ test("RLG-10: same-project window-sync preserves unsaved project-excludes edits"
   assert.equal(excludes.value, "*other*");
 });
 
-test("RLG-10: chooseLists and in-flight excludes edits do not force-overwrite excludes", async () => {
+test("chooseLists and in-flight excludes edits do not force-overwrite excludes", async () => {
   const inFlightSave = deferred();
   let saveCalls = 0;
   const { win } = startedSettings(
@@ -340,7 +340,7 @@ test("RLG-10: chooseLists and in-flight excludes edits do not force-overwrite ex
   assert.equal(excludes.value, "*music*\n*draft*\n*more*");
 });
 
-test("RLG-02 & RLG-05: fileLines and appliedText render clean fallbacks for null counts", () => {
+test("fileLines and appliedText render clean fallbacks for null counts", () => {
   assert.deepEqual(
     fileLines({
       files: [

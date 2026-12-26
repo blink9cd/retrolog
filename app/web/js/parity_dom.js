@@ -1,6 +1,5 @@
-// parity_dom.js: populates Wave 2B control containers inside index.html so
-// index.html stays below the 500-line limit while keeping every element ID
-// available synchronously when findElements(doc) runs.
+// parity_dom.js: populates additional control containers inside index.html
+// synchronously so every element ID is available when findElements(doc) runs.
 
 /** @param {Document} doc @param {string} id @param {string} text @param {boolean} [hidden] */
 function makeButton(doc, id, text, hidden = false) {
@@ -23,7 +22,7 @@ function makeEl(doc, tag, id, cls = "") {
 }
 
 /**
- * Populate Wave 2B containers in `doc` if empty (idempotent).
+ * Populate dynamic control containers in `doc` if empty (idempotent).
  * @param {Document} doc
  */
 export function ensureParityDom(doc) {

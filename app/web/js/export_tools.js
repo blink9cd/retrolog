@@ -1,5 +1,5 @@
 // export_tools.js: in-app round review inspector, confirmation-gated probe,
-// and restore runner for the Export pane (RLG-P01, RLG-P02, RLG-P04).
+// and restore runner for the Export pane.
 //
 // Builds its own labeled DOM inside the container mounted by export_pane.js so
 // export_pane.js and index.html stay concise. Every string from replies reaches
@@ -27,6 +27,7 @@ export { buildExportToolControls };
 export function mountExportTools(doc, ui, deps) {
   let reviewPage = 1;
   let reviewTotalPages = 1;
+  let reviewRequestId = 0;
   let localView = 0;
   let probing = false;
   let restoring = false;
@@ -111,8 +112,10 @@ export function mountExportTools(doc, ui, deps) {
       request.kind = ui.reviewFilter.value;
     }
     const current = captureView();
+    reviewRequestId += 1;
+    const reqId = reviewRequestId;
     const reply = await deps.ask("read-export-review", request);
-    if (reply === null || !current()) {
+    if (reply === null || !current() || reqId !== reviewRequestId) {
       return;
     }
     if (reply.exit !== 0) {
@@ -193,7 +196,9 @@ export function mountExportTools(doc, ui, deps) {
       ui.probeStatus.textContent =
         reply.exit === 0
           ? "Probe complete: all films present."
-          : "Probe finished with missing or unknown films.";
+          : reply.exit === 1
+            ? "Probe finished with missing or unknown films."
+            : firstLine(reply.report);
     } finally {
       if (current()) {
         probing = false;

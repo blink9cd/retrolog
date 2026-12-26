@@ -1,4 +1,4 @@
-// Regression tests for Fix Round 1 JS findings (7, 9, 10, 11, 12, 13).
+// Regression tests for review pane, export tools, and async UI state handling.
 import assert from "node:assert/strict";
 import test from "node:test";
 

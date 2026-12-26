@@ -222,7 +222,7 @@ def render_toml(config: Mapping[str, object], *, date_paths: frozenset[str]) -> 
 
 
 def _read_name(body: Mapping[str, object]) -> ConfigName:
-    """Read and validate the `name` field (`rules` or `export`)."""
+    """Read and validate the `name` field (`rules`, `overrides`, or `export`)."""
     raw = rl_lines.read_choice(body, "name", CONFIG_NAMES)
     return cast(ConfigName, raw)
 
@@ -237,7 +237,7 @@ def _open(
 
 
 def read_config(request: rl_request.Request) -> rl_envelope.Answer:
-    """Read `rules.toml` or `export.toml` into a structured dict plus loader status."""
+    """Read `rules.toml`, `overrides.toml`, or `export.toml` into a structured dict plus loader status."""
     project, name = _open(request, frozenset({"folder", "name"}))
     path = project.folder / rl_toml.toml_file(name)
     if not path.exists() and not path.is_symlink():
@@ -290,7 +290,7 @@ def read_config(request: rl_request.Request) -> rl_envelope.Answer:
 
 
 def save_config(request: rl_request.Request) -> rl_envelope.Answer:
-    """Render, validate, and atomically save `rules.toml` or `export.toml`."""
+    """Render, validate, and atomically save `rules.toml`, `overrides.toml`, or `export.toml`."""
     project, name = _open(request, frozenset({"folder", "name", "config"}))
     config = request.body.get("config")
     if not isinstance(config, Mapping):

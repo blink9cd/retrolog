@@ -1,4 +1,4 @@
-/* Layout rules for Wave 2B parity controls, keeping app.css under 500 lines. */
+/* Layout rules for settings, recovery, and export tool controls. */
 
 .inline-blocked {
   display: flex;

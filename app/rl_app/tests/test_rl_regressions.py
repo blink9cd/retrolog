@@ -1,4 +1,4 @@
-"""Regression tests for Wave 2 audit findings RLG-02 through RLG-06 and RLG-11.
+"""Regression tests for CSV robustness, config/envelope JSON safety, review validation, and regular-file checks.
 
 Entry point assumptions: run by the parent aggregator's `load_tests` hook; the
 fixtures import puts every module on `sys.path`, so the file also runs alone.
@@ -37,8 +37,8 @@ _SAMPLE_REVIEW = rf.REVIEW_SAMPLES / "review.json"
 _SHA = hashlib.sha256(_SAMPLE_REVIEW.read_bytes()).hexdigest()
 
 
-class TestRlg02CsvRobustness(rf.RunCase):
-    """RLG-02: csv_rows/import_files handle large fields, malformed CSV, and bounds."""
+class TestCsvRobustness(rf.RunCase):
+    """csv_rows and import_files handle large fields, malformed CSV, and bounds."""
 
     def test_csv_rows_reads_field_larger_than_default_131kib_limit(self) -> None:
         big_cell = "x" * 200_000
@@ -121,8 +121,8 @@ class TestRlg02CsvRobustness(rf.RunCase):
         self.assertEqual(files[0]["sha256"], hashlib.sha256(data).hexdigest())
 
 
-class TestRlg03And04ConfigAndEnvelope(rf.RunCase):
-    """RLG-03 & RLG-04: read-config catches ValueError/RecursionError and emits strict JSON."""
+class TestConfigAndEnvelope(rf.RunCase):
+    """read-config catches ValueError/RecursionError and emits strict JSON."""
 
     def setUp(self) -> None:
         super().setUp()
@@ -180,8 +180,8 @@ class TestRlg03And04ConfigAndEnvelope(rf.RunCase):
             rl_envelope.envelope("open-project", 0, "", (), {"x": float("inf")})
 
 
-class TestRlg05And06ReviewSafety(rf.RunCase):
-    """RLG-05 & RLG-06: review-save validates shapes; review-apply catches Review/PicksError."""
+class TestReviewSafety(rf.RunCase):
+    """review-save validates shapes; review-apply catches ReviewError and PicksError."""
 
     def setUp(self) -> None:
         super().setUp()
@@ -319,8 +319,8 @@ class TestRlg05And06ReviewSafety(rf.RunCase):
         )
 
 
-class TestRlg11RegularFileOpen(rf.RunCase):
-    """RLG-11: request, lock, and review reads reject non-regular files consistently."""
+class TestRegularFileOpen(rf.RunCase):
+    """Request, lock, and review reads reject non-regular files consistently."""
 
     def test_read_request_file_refuses_directory_and_symlink(self) -> None:
         folder = self.root / "adir"

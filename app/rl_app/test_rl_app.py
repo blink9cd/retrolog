@@ -54,7 +54,7 @@ _MIN_GROUPED_TESTS_BY_FILE: dict[str, int] = {
     "test_rl_reply_shapes.py": 5,
     "test_rl_config.py": 15,
     "test_rl_doctor.py": 8,
-    "test_rl_wave2_regressions.py": 13,
+    "test_rl_regressions.py": 13,
     "test_rl_export_review.py": 6,
     "test_rl_tools_run.py": 11,
     "test_rl_recovery.py": 5,

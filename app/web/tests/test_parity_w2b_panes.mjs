@@ -1,4 +1,4 @@
-// Additional pane-level coverage tests for Wave 2B parity modules.
+// Additional pane-level coverage tests for parity modules.
 import assert from "node:assert/strict";
 import test from "node:test";
 

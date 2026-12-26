@@ -1,4 +1,4 @@
-// Tests for Wave 2B GUI/CLI parity: RLG-P01..RLG-P12 JS modules and helpers.
+// Tests for GUI/CLI parity JS modules and helpers.
 import assert from "node:assert/strict";
 import test from "node:test";
 
@@ -22,7 +22,7 @@ import { canHandOver } from "../js/gates.js";
 import { APP_ACTIONS } from "../js/kind_actions.js";
 import { envelope, loadPage, settle } from "./dom_helpers.mjs";
 
-test("RLG-P11: canHandOver returns false when summary.files is empty", () => {
+test("canHandOver returns false when summary.files is empty", () => {
   const base = {
     ready: true,
     gates: [{ id: "G1", state: "pass" }],
@@ -47,13 +47,13 @@ test("RLG-P11: canHandOver returns false when summary.files is empty", () => {
   );
 });
 
-test("RLG-P12: APP_ACTIONS.parse overrides rule-file-missing without --path", () => {
+test("APP_ACTIONS.parse overrides rule-file-missing without --path", () => {
   assert.ok(Object.hasOwn(APP_ACTIONS.parse, "rule-file-missing"));
   assert.ok(!APP_ACTIONS.parse["rule-file-missing"].includes("--path"));
   assert.match(APP_ACTIONS.parse["rule-file-missing"], /lists folder/);
 });
 
-test("RLG-P05: overrides form round-trips entries and unknown-key detection removes keys", () => {
+test("overrides form round-trips entries and unknown-key detection removes keys", () => {
   const doc = loadPage().document;
   const host = doc.createElement("div");
   const ui = buildOverridesFields(doc, host);
@@ -99,7 +99,7 @@ test("RLG-P05: overrides form round-trips entries and unknown-key detection remo
   });
 });
 
-test("RLG-P07: pipeline form fills and reads all 8 project.json keys plus flags", () => {
+test("pipeline form fills and reads all 8 project.json keys plus flags", () => {
   const doc = loadPage().document;
   const host = doc.createElement("div");
   const ui = buildPipelineFields(doc, host);
@@ -143,7 +143,7 @@ test("RLG-P07: pipeline form fills and reads all 8 project.json keys plus flags"
   assert.deepEqual(next.export.goodreads, project.export.goodreads);
 });
 
-test("RLG-P01 & RLG-P02: export_tools mounts review inspector, confirmed probe, and restore", async () => {
+test("export_tools mounts review inspector, confirmed probe, and restore", async () => {
   const doc = loadPage().document;
   const container = doc.createElement("div");
   const posted = [];
@@ -223,4 +223,106 @@ test("RLG-P01 & RLG-P02: export_tools mounts review inspector, confirmed probe, 
   await settle();
   assert.ok(posted.some((m) => m.action === "run-restore"));
   assert.match(ui.restoreReport.textContent, /# Restore/);
+});
+
+test("export_tools drops stale overlapping inspectReview replies and distinguishes probe exit codes", async () => {
+  const doc = loadPage().document;
+  const container = doc.createElement("div");
+  const ui = buildExportToolControls(doc, container);
+  let resolveFirst;
+  let callCount = 0;
+  let probeExit = 1;
+  let probeReport = "";
+  const tools = mountExportTools(doc, ui, {
+    ask: async (action) => {
+      if (action === "read-export-review") {
+        callCount += 1;
+        if (callCount === 1) {
+          return new Promise((resolve) => {
+            resolveFirst = resolve;
+          });
+        }
+        return envelope({
+          service: "letterboxd",
+          round: "round-001",
+          entries: [
+            {
+              kind: "held",
+              title: "Newer Entry",
+              rows: ["a.txt:1"],
+              detail: "second",
+              error: false,
+            },
+          ],
+          total: 1,
+          page: 2,
+          page_size: 50,
+          total_pages: 2,
+          truncated: false,
+        });
+      }
+      if (action === "run-probe") {
+        return {
+          schema: 1,
+          action: "run-probe",
+          exit: probeExit,
+          report: probeReport,
+          warnings: [],
+          result: { report_md: "", report_path: null },
+        };
+      }
+      return envelope({});
+    },
+    folder: () => "/p",
+    service: () => "letterboxd",
+    round: () => "round-001",
+    setRunning: () => undefined,
+  });
+
+  const first = tools.inspectReview("", 1);
+  const second = tools.inspectReview("", 2);
+  await second;
+  assert.match(ui.reviewList.textContent, /Newer Entry/);
+  assert.match(ui.reviewInfo.textContent, /Page 2 of 2/);
+
+  resolveFirst(
+    envelope({
+      service: "letterboxd",
+      round: "round-001",
+      entries: [
+        {
+          kind: "held",
+          title: "Stale Entry",
+          rows: ["a.txt:1"],
+          detail: "first",
+          error: false,
+        },
+      ],
+      total: 1,
+      page: 1,
+      page_size: 50,
+      total_pages: 2,
+      truncated: false,
+    }),
+  );
+  await first;
+  assert.match(ui.reviewList.textContent, /Newer Entry/);
+  assert.match(ui.reviewInfo.textContent, /Page 2 of 2/);
+
+  // Cache-only probe with exit 1 vs unexpected exit 3.
+  ui.probeCacheOnly.checked = true;
+  probeExit = 1;
+  probeReport = "missing films\n";
+  ui.probeRun.click();
+  await settle();
+  assert.equal(
+    ui.probeStatus.textContent,
+    "Probe finished with missing or unknown films.",
+  );
+
+  probeExit = 3;
+  probeReport = "unexpected probe failure\n";
+  ui.probeRun.click();
+  await settle();
+  assert.equal(ui.probeStatus.textContent, "unexpected probe failure");
 });

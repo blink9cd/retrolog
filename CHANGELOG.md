@@ -1,11 +1,31 @@
 # Changelog
 
+## 0.5.1 - 2026-12-26
+
+### Fixed
+
+- `app`: `inspectReview` now tracks a monotonic request ID so overlapping `read-export-review`
+  replies cannot overwrite newer pages, and `runProbe` explicitly distinguishes exit `1`
+  (missing or unknown films) from unexpected non-zero exits.
+
 ## 0.5.0 - 2026-12-26
 
 ### Added
 
-- `app`: full GUI/CLI parity controls in the macOS app, including in-app settings editing,
-  secret entry sheet, cancel process-group cleanup, and preflight checks.
+- `app`: full GUI/CLI parity controls in the macOS app, including the separate **Settings**
+  window (`Cmd-,`, synced via `open-settings` and `sync-window`), native TMDb secret sheet
+  (`secret-status` and `open-secret-sheet`, owner-only `0600`/`0400`, symlink-rejecting),
+  guided TOML editors for `rules.toml`, `overrides.toml`, and `export.toml` (`read-config`
+  and `save-config` with loader validation, unknown-key cleanup, and comment/field-loss
+  warnings), pipeline settings controls (`--no-convert`, `--max-file-mb`, `RETROLOG_CONTACT`,
+  and per-tool `--timeout`), **Preflight / Doctor** (`doctor` / `doctor_action`), pre-run
+  TOML validation (`toml_error` with **Open in Editor**), in-app recovery (`recover-project`
+  with `clear-stale-ticks` and `move-handovers-aside`), in-app review pagination
+  (`review-load` `page`/`page_size`/`pagination`, `review-save` `merge`, `review-apply`
+  `from_saved`, and multi-page Forget confirmation), `run-review-page`, Export round review
+  inspection (`read-export-review` plus preview entries in `run-export`), confirmation-gated
+  `run-probe`, `run-restore` with optional `current` export override, and cancel
+  process-group cleanup.
 
 ### Changed
 
@@ -26,20 +46,6 @@
   passed).
 - macOS Dock app (`app/`): now included alongside a pre-rendered
   `app/icon/AppIcon.icns`, so installing does not require Inkscape (see `app/app.md`).
-  Includes the separate **Settings** window (`Cmd-,`, synced via `open-settings` and
-  `sync-window`), native TMDb secret sheet (`secret-status` and `open-secret-sheet`,
-  owner-only `0600`/`0400`, symlink-rejecting), guided TOML editors for `rules.toml`,
-  `overrides.toml`, and `export.toml` (`read-config` and `save-config` with loader
-  validation, unknown-key cleanup, and comment/field-loss warnings), pipeline settings
-  controls (`--no-convert`, `--max-file-mb`, `RETROLOG_CONTACT`, and per-tool
-  `--timeout`), **Preflight / Doctor** (`doctor` / `doctor_action`), pre-run TOML
-  validation (`toml_error` with **Open in Editor**), in-app recovery (`recover-project`
-  with `clear-stale-ticks` and `move-handovers-aside`), in-app review pagination
-  (`review-load` `page`/`page_size`/`pagination`, `review-save` `merge`, `review-apply`
-  `from_saved`, and multi-page Forget confirmation), `run-review-page`, Export round
-  review inspection (`read-export-review` plus preview entries in `run-export`),
-  confirmation-gated `run-probe`, and `run-restore` with optional `current` export
-  override.
 
 ### Changed
 

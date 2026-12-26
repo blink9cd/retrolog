@@ -1,4 +1,4 @@
-// Branch-coverage tests for Wave 2B recovery, doctor, schema, and overrides modules.
+// Branch-coverage tests for recovery, doctor, schema, and overrides modules.
 import assert from "node:assert/strict";
 import test from "node:test";
 
