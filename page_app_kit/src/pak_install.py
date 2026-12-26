@@ -9,7 +9,8 @@ Install runs ``validate -> act -> confirm -> record``:
    ``web_extra`` source that is no longer a regular file, has become a link, or no
    longer resolves to its loaded location inside the root, a
    ``web_extra`` bundle path that collides with an included entry or another extra, a
-   missing signing identity, and anything at the app's path that is not the kit's own
+   malformed or in-checkout signing setting (an absent setting falls back to ad-hoc
+   signing ``-`` with a warning), and anything at the app's path that is not the kit's own
    bundle.
 2. **Act.** In the state folder, made private: sweep the work folders of installs no
    longer running; build the Swift package beside this kit (``app/``) in release into a
@@ -43,6 +44,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Final
@@ -53,15 +55,22 @@ import app_bundle
 import app_icon
 import app_install
 import app_location
+import sa_notarize
 from app_bundle import BuildFailed, Refused
 from app_host import Host, real_host
 import pak_web
-from pak_manifest import Manifest, baked_settings
+from pak_homebrew import (
+    DEFAULT_ROOT_REL,
+    BuildOptions,
+    validate_portable_options,
+)
+from pak_manifest import Manifest, ManifestError, baked_settings
 from pak_record import (
     APP_FILE,
     APPLICATIONS_DIRNAME,
     bundle_id,
     is_link_or_unreadable,
+    place_bundle,
     recorded_bundle,
     remove_bundle,
     remove_renamed,
@@ -186,17 +195,30 @@ def _validate(
     host: Host,
     *,
     dry: bool,
-) -> str:
-    """Every refusal install makes before it builds; the signing identity."""
+    options: BuildOptions,
+) -> tuple[str, dict[str, str] | None]:
+    """Every refusal install makes before it builds; `(identity, homebrew)`."""
+    try:
+        homebrew = validate_portable_options(options, dry=dry)
+    except ManifestError as error:
+        raise Refused(str(error)) from None
     if not dry:
         app_install.refuse_linked_worktree(host)
-    check_python(host, python, manifest.python_floor)
+    if homebrew is None:
+        check_python(host, python, manifest.python_floor)
     pak_web.refuse_web_links(manifest)
     pak_web.refuse_bad_extras(manifest)
-    identity = app_bundle.read_identity(host, signing_config)
+    identity = app_bundle.read_identity(
+        host,
+        signing_config,
+        allow_adhoc=True,
+        warn=lambda message: print(f"WARNING: {message}", file=host.err),
+    )
+    if options.secure_timestamp and identity == app_bundle.ADHOC_IDENTITY:
+        raise Refused("secure_timestamp requires a signing identity, not ad-hoc '-'")
     if not dry:
         _refuse_unless_ours(app_path(manifest, host.home), manifest)
-    return identity
+    return identity, homebrew
 
 
 def _stage(
@@ -207,6 +229,8 @@ def _stage(
     *,
     out_dir: Path,
     work: Path,
+    homebrew: Mapping[str, str] | None = None,
+    secure_timestamp: bool = False,
 ) -> Path:
     """Build in *work*, draw, assemble into *out_dir*, copy the page, sign; the bundle."""
     layout = layout_for(manifest)
@@ -218,7 +242,9 @@ def _stage(
     )
     settings = resources / SETTINGS_RESOURCE
     settings.write_text(
-        _settings_text(manifest, python), encoding="utf-8", newline="\n"
+        _settings_text(manifest, python, homebrew=homebrew),
+        encoding="utf-8",
+        newline="\n",
     )
     plist = app_bundle.info_plist(
         layout, ui_element=False, extra={"CFBundleIconFile": app_icon.ICON_FILE_KEY}
@@ -235,39 +261,27 @@ def _stage(
     # attach, so nothing can inject code into the app that runs the backend. It needs no
     # entitlement, since the app loads no plug-in, uses no JIT, and only starts children.
     # The signature seals page-app.json, so the page cannot widen the action allowlist.
-    app_bundle.sign_bundle(host, bundle, identity, hardened_runtime=True)
+    app_bundle.sign_bundle(
+        host,
+        bundle,
+        identity,
+        hardened_runtime=True,
+        secure_timestamp=secure_timestamp,
+    )
     return bundle
 
 
-def _settings_text(manifest: Manifest, python: Path) -> str:
+def _settings_text(
+    manifest: Manifest, python: Path, *, homebrew: Mapping[str, str] | None = None
+) -> str:
     """``page-app.json``'s text: the baked settings, sorted, one trailing newline."""
-    return json.dumps(baked_settings(manifest, python), indent=2, sort_keys=True) + "\n"
+    baked = baked_settings(manifest, python, homebrew=homebrew)
+    return json.dumps(baked, indent=2, sort_keys=True) + "\n"
 
 
-def _place(host: Host, staged: Path, final: Path) -> None:
-    """Swap *staged* in as *final* in one step, register it, and clear the staging folder.
-
-    After an upgrade the staging folder holds the old bundle; a failure to remove it is a
-    warning, since the new app is in place and the next install sweeps it.
-    """
-    try:
-        app_install.swap_in(staged, final)
-    except OSError as error:
-        raise BuildFailed(
-            f"could not swap the new app into {final} ({type(error).__name__})"
-        ) from None
-    app_location.register(host, final)
-    try:
-        shutil.rmtree(staged.parent)
-    except OSError as error:
-        print(
-            f"WARNING: the new app is in place, but could not remove the staging "
-            f"folder {staged.parent} ({type(error).__name__}); the next install does",
-            file=host.err,
-        )
-
-
-def _confirm(host: Host, final: Path, manifest: Manifest) -> None:
+def _confirm(  # pragma: only-on posix
+    host: Host, final: Path, manifest: Manifest
+) -> None:
     """BuildFailed unless the installed bundle verifies and reads back its bundle id."""
     try:
         done = host.run(
@@ -288,8 +302,14 @@ def _confirm(host: Host, final: Path, manifest: Manifest) -> None:
         raise BuildFailed(f"the installed app at {final} does not read back its id")
 
 
-def _install(
-    manifest: Manifest, python: Path, identity: str, host: Host, temp_root: Path | None
+def _install(  # pragma: only-on posix
+    manifest: Manifest,
+    python: Path,
+    identity: str,
+    host: Host,
+    temp_root: Path | None,
+    *,
+    secure_timestamp: bool = False,
 ) -> Path:
     """Stage, place and confirm the app in the home's Applications folder; its path."""
     state = state_dir(manifest, host.home)
@@ -305,9 +325,15 @@ def _install(
     try:
         with tempfile.TemporaryDirectory(dir=temp_root) as work:
             bundle = _stage(
-                host, manifest, python, identity, out_dir=staging, work=Path(work)
+                host,
+                manifest,
+                python,
+                identity,
+                out_dir=staging,
+                work=Path(work),
+                secure_timestamp=secure_timestamp,
             )
-        _place(host, bundle, final)
+        place_bundle(host, bundle, final)
     finally:
         # Gone once the swap succeeds; left when a step before it failed.
         shutil.rmtree(staging, ignore_errors=True)
@@ -327,26 +353,63 @@ def install_app(
     *,
     dry_bundle: Path | None = None,
     temp_root: Path | None = None,
+    portable_formula: str | None = None,
+    root_rel: str = DEFAULT_ROOT_REL,
+    secure_timestamp: bool = False,
+    notarize_profile: str | None = None,
 ) -> Path:
     """Build, sign, place, register and confirm *manifest*'s app; its path.
 
-    *python* is the interpreter the app runs each action's ``{python}`` with. With
-    *dry_bundle*, the bundle is built, signed and verified into that folder, and nothing
-    is installed or registered. The build runs under *temp_root* (the system temporary
-    folder when None). Refused (exit 2) before anything is built; BuildFailed (exit 1)
-    for a step that fails after.
+    *python* is the interpreter the app runs each action's ``{python}`` with (unused when
+    *portable_formula* is set). With *dry_bundle*, the bundle is built, signed and
+    verified into that folder, optionally notarized when *notarize_profile* is given, and
+    nothing is installed or registered. The build runs under *temp_root* (the system
+    temporary folder when None). Refused (exit 2) before anything is built; BuildFailed
+    (exit 1) for a step that fails after.
     """
     python = Path(os.path.abspath(python))
-    identity = _validate(
-        manifest, python, signing_config, host, dry=dry_bundle is not None
+    options = BuildOptions(
+        portable_formula=portable_formula,
+        root_rel=root_rel,
+        secure_timestamp=secure_timestamp,
+        notarize_profile=notarize_profile,
+    )
+    identity, homebrew = _validate(
+        manifest,
+        python,
+        signing_config,
+        host,
+        dry=dry_bundle is not None,
+        options=options,
     )
     try:
         if dry_bundle is None:
-            return _install(manifest, python, identity, host, temp_root)
-        with tempfile.TemporaryDirectory(dir=temp_root) as work:
-            return _stage(
-                host, manifest, python, identity, out_dir=dry_bundle, work=Path(work)
+            return _install(
+                manifest,
+                python,
+                identity,
+                host,
+                temp_root,
+                secure_timestamp=secure_timestamp,
             )
+        with tempfile.TemporaryDirectory(dir=temp_root) as work:
+            bundle = _stage(
+                host,
+                manifest,
+                python,
+                identity,
+                out_dir=dry_bundle,
+                work=Path(work),
+                homebrew=homebrew,
+                secure_timestamp=secure_timestamp,
+            )
+        if notarize_profile is not None:
+            out_zip = bundle.parent / f"{bundle.name}.zip"
+            done = sa_notarize.notarize_bundle(
+                host, bundle, keychain_profile=notarize_profile, out_zip=out_zip
+            )
+            print(f"notarized {done.zip_path} (sha256 {done.sha256})", file=host.out)
+        return bundle
     except OSError as error:
         raise BuildFailed(f"install failed: {type(error).__name__}: {error}") from None
 
@@ -379,11 +442,23 @@ def run_install(
     host: Host,
     *,
     dry_bundle: Path | None,
+    portable_formula: str | None = None,
+    root_rel: str = DEFAULT_ROOT_REL,
+    secure_timestamp: bool = False,
+    notarize_profile: str | None = None,
 ) -> int:
     """``--mode install-app``: install (or build a dry bundle), then print its path."""
     try:
         bundle = install_app(
-            manifest, python, signing_config, host, dry_bundle=dry_bundle
+            manifest,
+            python,
+            signing_config,
+            host,
+            dry_bundle=dry_bundle,
+            portable_formula=portable_formula,
+            root_rel=root_rel,
+            secure_timestamp=secure_timestamp,
+            notarize_profile=notarize_profile,
         )
     except Refused as error:
         print(f"could not install the app: {error}", file=host.err)

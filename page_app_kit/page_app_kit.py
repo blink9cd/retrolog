@@ -49,6 +49,7 @@ import stdio_utf8  # noqa: E402
 
 import pak_install  # noqa: E402
 from app_host import Host  # noqa: E402 - on sys.path once pak_install imports signed_app
+from pak_homebrew import DEFAULT_ROOT_REL  # noqa: E402
 from pak_manifest import Manifest, ManifestError, describe, load_manifest  # noqa: E402
 
 #: Every --mode, in the order --help lists them.
@@ -79,9 +80,10 @@ exit codes: 0 done; 1 an app build, sign, install or removal step failed; 2 the
 manifest or an install was refused, or a usage error.
 
 Prerequisites: macOS and Python 3.12 or later. install-app also needs signed_app
-beside the kit, Xcode's swift, and a codesign identity in the signing setting (plus
-Inkscape only when no prebuilt AppIcon.icns sits beside the icon SVG, or when
-regenerating it), and runs from the repository's main checkout.
+beside the kit, Xcode's swift, and optionally a codesign identity in the signing
+setting (falling back to ad-hoc signing '-' when absent), plus Inkscape only when no
+prebuilt AppIcon.icns sits beside the icon SVG, or when regenerating it, and runs from
+the repository's main checkout.
 """
 
 
@@ -142,18 +144,55 @@ def build_parser(prog: str | None, *, direct: bool) -> argparse.ArgumentParser:
             "nothing"
         ),
     )
+    parser.add_argument(
+        "--portable-formula",
+        help=(
+            "install-app: build a portable bundle that discovers this Homebrew formula "
+            "at runtime (requires --dry-bundle)"
+        ),
+    )
+    parser.add_argument(
+        "--root-rel",
+        default=DEFAULT_ROOT_REL,
+        action=_StoreGiven,
+        help=(
+            "install-app: Homebrew formula-relative folder holding the manifest's ./ "
+            "scripts (with --portable-formula)"
+        ),
+    )
+    parser.add_argument(
+        "--secure-timestamp",
+        action="store_true",
+        help=(
+            "install-app: sign with Apple's secure timestamp (--timestamp); refused "
+            "with ad-hoc signing"
+        ),
+    )
+    parser.add_argument(
+        "--notarize-profile",
+        help=(
+            "install-app: notarize, staple, verify, and zip the built bundle using "
+            "this Keychain profile (requires --dry-bundle and --secure-timestamp)"
+        ),
+    )
     return parser
 
 
 def check_options(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
     """Refuse, as a usage error, an install option given beside another mode."""
-    if args.mode == INSTALL_APP:
-        return
     typed: frozenset[str] = getattr(args, _GIVEN, frozenset())
+    if args.mode == INSTALL_APP:
+        if "root_rel" in typed and args.portable_formula is None:
+            parser.error("--root-rel requires --portable-formula")
+        return
     given = [
-        name for name in ("python", "dry_bundle") if getattr(args, name) is not None
+        name
+        for name in ("python", "dry_bundle", "portable_formula", "notarize_profile")
+        if getattr(args, name) is not None
     ]
-    given += [name for name in ("signing_config",) if name in typed]
+    if args.secure_timestamp:
+        given.append("secure_timestamp")
+    given += [name for name in ("signing_config", "root_rel") if name in typed]
     for option in given:
         shown = "--" + option.replace("_", "-")
         parser.error(f"{shown} goes with --mode {INSTALL_APP} only")
@@ -234,6 +273,10 @@ def _app_mode(
         signing_config_path(args.signing_config, home),
         host,
         dry_bundle=args.dry_bundle,
+        portable_formula=args.portable_formula,
+        root_rel=args.root_rel,
+        secure_timestamp=args.secure_timestamp,
+        notarize_profile=args.notarize_profile,
     )
 
 

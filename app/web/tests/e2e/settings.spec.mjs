@@ -12,8 +12,8 @@ const SAMPLE_INPUTS = {
   "overrides.toml": null,
   "export.toml": "e1",
 };
-const READY_TOKEN = { present: true, mode_ok: true, reason: null };
-const MISSING_TOKEN = { present: false, mode_ok: false, reason: null };
+const READY_TOKEN = { configured: true, mode_ok: true, reason: null };
+const MISSING_TOKEN = { configured: false, mode_ok: false, reason: null };
 
 test("Settings window (#settings) hides main chrome and disables project/config controls with no project", async ({
   page,
@@ -40,7 +40,7 @@ test("Settings window (#settings) hides main chrome and disables project/config 
   await expect(page.locator("#config-overrides-open")).toBeDisabled();
   await expect(page.locator("#config-export-open")).toBeDisabled();
   await expect(page.locator("#token-status")).toContainText(
-    "No TMDb token file",
+    "No TMDb token configured",
   );
   // Settings fills the window cleanly from the top with no toolbar gap.
   const top = await page
@@ -111,7 +111,7 @@ test("Settings window updates on window-sync, focuses targets, saves lists/exclu
     )
     .toEqual(["*draft*"]);
 
-  // Menu settings with target "token" refreshes token and focuses Copy setup lines.
+  // Menu settings with target "token" refreshes token and focuses the secret sheet button.
   await page.evaluate(() =>
     window.mockBridge.emit({
       event: "menu",
@@ -119,7 +119,7 @@ test("Settings window updates on window-sync, focuses targets, saves lists/exclu
       target: "token",
     }),
   );
-  await expect(page.locator("#token-copy")).toBeFocused();
+  await expect(page.locator("#token-configure")).toBeFocused();
   expect(errors).toEqual([]);
 });
 
@@ -158,7 +158,7 @@ test("main window Open Settings fires open-settings without hiding workspace, an
     window.mockBridge.syncWindow({
       folder: "/mock/Fresh",
       project: { schema: 1, lists: "/mock/Lists", excludes: [] },
-      token: { present: false, mode_ok: false, reason: null },
+      token: { configured: false, mode_ok: false, reason: null },
     });
   });
   await expect(page.locator("#settings-notice-headline")).toHaveText(
@@ -198,7 +198,7 @@ test("token attention notice opens Settings at token and clears on window-sync",
 }) => {
   const errors = await openPage(page);
   await setToken(page, {
-    present: true,
+    configured: true,
     mode_ok: false,
     reason: "mode 644",
   });

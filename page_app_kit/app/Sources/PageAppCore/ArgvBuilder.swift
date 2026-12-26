@@ -14,3 +14,29 @@ public func buildArgv(_ spec: ActionSpec, python: String, requestPath: String) -
     }
   }
 }
+
+/// The argv a portable Homebrew backend action runs with: `{python}` resolves to
+/// `runtime.pythonPath`, `./...` script arguments resolve inside `runtime.scriptRoot`, and
+/// `{request}` is substituted untouched.
+public func buildArgv(
+  _ spec: ActionSpec, runtime: ResolvedHomebrewRuntime, requestPath: String
+) -> Result<[String], HomebrewRuntimeError> {
+  var result: [String] = []
+  result.reserveCapacity(spec.command.count)
+  for element in spec.command {
+    switch element {
+    case ActionSpec.pythonToken:
+      result.append(runtime.pythonPath)
+    case ActionSpec.requestToken:
+      result.append(requestPath)
+    default:
+      switch HomebrewRuntime.resolveScriptArgument(element, scriptRoot: runtime.scriptRoot) {
+      case .success(let resolved):
+        result.append(resolved)
+      case .failure(let error):
+        return .failure(error)
+      }
+    }
+  }
+  return .success(result)
+}

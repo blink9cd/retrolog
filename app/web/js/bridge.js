@@ -1,6 +1,6 @@
 // bridge.js: the page's side of the bridge to the app's Swift shell.
 //
-// The page_app_kit contract (page_app_kit/app/README.md), as this page
+// The page_app_kit contract (see the kit's app README), as this page
 // speaks it. `createBridge(post, onEvent)` returns
 // `{call, receive, pendingCount}`. `call(action, request)` posts
 // `{id, action, request}` through the injected `post` (the page passes

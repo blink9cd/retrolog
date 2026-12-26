@@ -16,11 +16,13 @@ value's range is the tool's to judge when it runs.
 
 from __future__ import annotations
 
+import os
 import re
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from types import MappingProxyType
 
+import probe_ids
 import rl_errors
 import rl_json
 import rl_project
@@ -59,13 +61,23 @@ _ROUND_WIDTH = 3
 #: The settings each `project.json` section passes on as a valued option.
 _VALUE_OPTIONS: Mapping[str, Mapping[str, str]] = MappingProxyType(
     {
-        "survey": {"group_depth": "--group-depth", "samples": "--samples"},
+        "survey": {
+            "group_depth": "--group-depth",
+            "samples": "--samples",
+            "max_file_mb": "--max-file-mb",
+            "timeout": "--timeout",
+        },
         "resolve": {
             "directors": "--directors",
             "vote_ratio": "--vote-ratio",
             "vote_floor": "--vote-floor",
+            "timeout": "--timeout",
         },
-        "export": {"rows_per_file": "--rows-per-file", "max_bytes": "--max-bytes"},
+        "export": {
+            "rows_per_file": "--rows-per-file",
+            "max_bytes": "--max-bytes",
+            "timeout": "--timeout",
+        },
     }
 )
 
@@ -73,6 +85,14 @@ _VALUE_OPTIONS: Mapping[str, Mapping[str, str]] = MappingProxyType(
 _SWITCHES: Mapping[str, Mapping[str, tuple[str, str]]] = MappingProxyType(
     {"resolve": {"research": ("--research", "--no-research")}}
 )
+
+#: Boolean settings that emit one flag when true and nothing when false.
+_OPTIONAL_FLAGS: Mapping[str, Mapping[str, str]] = MappingProxyType(
+    {"survey": {"no_convert": "--no-convert"}}
+)
+
+#: Resolve's one setting passed via environment variable rather than argv.
+CONTACT_KEY = "contact"
 
 #: An export section's one key that is not an option: the account export's path.
 _ACCOUNT = "account"
@@ -104,18 +124,23 @@ def _value_text(where: str, value: object) -> str:
     return str(value)
 
 
-def _setting(section: str, key: str, value: object, label: str) -> str:
-    """One setting as its option; `label` names its section in a refusal."""
+def _setting(section: str, key: str, value: object, label: str) -> str | None:
+    """One setting as its option, or None for a false optional flag."""
     where = f"{label}.{key}"
     option = _VALUE_OPTIONS.get(section, {}).get(key)
     if option is not None:
         return f"{option}={_value_text(where, value)}"
     switch = _SWITCHES.get(section, {}).get(key)
-    if switch is None:
+    if switch is not None:
+        if not isinstance(value, bool):
+            raise RequestError(f"project: {where} must be true or false")
+        return switch[0] if value else switch[1]
+    flag = _OPTIONAL_FLAGS.get(section, {}).get(key)
+    if flag is None:
         raise RequestError(f"project: {where} is not a setting the app passes on")
     if not isinstance(value, bool):
         raise RequestError(f"project: {where} must be true or false")
-    return switch[0] if value else switch[1]
+    return flag if value else None
 
 
 def setting_options(
@@ -127,7 +152,8 @@ def setting_options(
     not the section's own name.
     """
     shown = section if label is None else label
-    return [_setting(section, key, settings[key], shown) for key in sorted(settings)]
+    options = [_setting(section, key, settings[key], shown) for key in sorted(settings)]
+    return [opt for opt in options if opt is not None]
 
 
 def _excludes(project: rl_project.Project) -> list[str]:
@@ -179,12 +205,31 @@ def parse_line(
     return rl_request.ToolLine(tool="retrolog_parse", argv=tuple(argv))
 
 
+def read_optional_bool(fields: Mapping[str, object], key: str) -> bool:
+    """Read an optional boolean field from *fields*, defaulting to False."""
+    if key not in fields:
+        return False
+    value = fields[key]
+    if not isinstance(value, bool):
+        raise RequestError(f"{key} must be true or false")
+    return value
+
+
 def resolve_line(
     project: rl_project.Project, fields: Mapping[str, object]
 ) -> rl_request.ToolLine:
     """`retrolog_resolve` for one medium, with `--overrides` once the file exists."""
     medium = read_choice(fields, "medium", MEDIA)
+    refresh = read_optional_bool(fields, "refresh")
+    cache_only = read_optional_bool(fields, "cache_only")
+    if refresh and cache_only:
+        raise RequestError("refresh and cache_only cannot both be true")
     overrides = output_dir(project, "overrides.toml")
+    options = {k: v for k, v in project.resolve.items() if k != CONTACT_KEY}
+    flags = [
+        *(["--refresh"] if refresh else []),
+        *(["--cache-only"] if cache_only else []),
+    ]
     argv = [
         "--parsed",
         str(output_dir(project, PARSED_DIR)),
@@ -193,7 +238,8 @@ def resolve_line(
         "--medium",
         medium,
         *(["--overrides", str(overrides)] if overrides.is_file() else []),
-        *setting_options("resolve", project.resolve),
+        *setting_options("resolve", options),
+        *flags,
     ]
     return rl_request.ToolLine(tool="retrolog_resolve", argv=tuple(argv))
 
@@ -207,8 +253,8 @@ def review_page_line(
 ) -> rl_request.ToolLine:
     """`retrolog_review --mode page` for one medium, writing its review's own page.
 
-    That page is where a review too large for the app's pane is reviewed. The app
-    shows this line only; it never runs it.
+    That page is where a review too large for the app's pane is reviewed. The
+    app also runs it on demand via `run-review-page`.
     """
     medium = read_choice(fields, "medium", MEDIA)
     resolved = output_dir(project, RESOLVED_DIRS[medium])
@@ -313,24 +359,69 @@ def read_round_name(value: object) -> str:
     return value
 
 
+def _entry_exists(path: Path) -> bool:
+    """Whether *path* exists on disk, including dangling symlinks (`os.lstat`)."""
+    try:
+        os.lstat(path)
+    except FileNotFoundError:
+        return False
+    return True
+
+
+def next_probe_report(folder: Path, round_name: str) -> str:
+    """Pick a non-colliding `probe-<round>[-N].md` report name inside *folder*."""
+    base = _PROBE_REPORT.format(round=round_name)
+    if not _entry_exists(folder / base):
+        return base
+    index = 2
+    while True:
+        name = f"probe-{round_name}-{index}.md"
+        if not _entry_exists(folder / name):
+            return name
+        index += 1
+
+
+def _probe_out_name(round_name: str, value: object) -> str:
+    """Validate an optional probe report filename for *round_name*."""
+    default = _PROBE_REPORT.format(round=round_name)
+    if value is None:
+        return default
+    pattern = re.compile(rf"probe-{re.escape(round_name)}(?:-[2-9]|-[1-9][0-9]+)?\.md")
+    if not isinstance(value, str) or not pattern.fullmatch(value):
+        raise RequestError(f"out_name must be {default} or a numbered variant")
+    return value
+
+
 def probe_line(
     project: rl_project.Project, fields: Mapping[str, object]
 ) -> rl_request.ToolLine:
-    """`retrolog_probe` on one Letterboxd round's import files: shown, never run.
+    """`retrolog_probe` on one Letterboxd round's import files.
 
-    Its report is named for the round, so each round has its own; probe refuses
-    an existing report, which the operator removes to probe a round again. The
-    cache is shared, so a rerun asks only about ids not yet settled.
+    Each report lands beside the rounds; optional `out_name`, `refresh`,
+    `cache_only`, and `control_id` let the GUI re-probe without collisions.
     """
     name = read_round_name(fields.get("round"))
+    out_name = _probe_out_name(name, fields.get("out_name"))
+    refresh = read_optional_bool(fields, "refresh")
+    cache_only = read_optional_bool(fields, "cache_only")
+    if refresh and cache_only:
+        raise RequestError("refresh and cache_only cannot both be true")
+    control_id = fields.get("control_id")
+    if control_id is not None and (
+        not isinstance(control_id, str) or not probe_ids.is_tmdb_id(control_id)
+    ):
+        raise RequestError("control_id must be a TMDb id (1-10 digits, no leading 0)")
     letterboxd = Path(EXPORT_DIR) / "letterboxd"
     argv = [
         "--files",
         str(output_dir(project, letterboxd / name)),
         "--out",
-        str(output_dir(project, letterboxd / _PROBE_REPORT.format(round=name))),
+        str(output_dir(project, letterboxd / out_name)),
         "--cache",
         str(output_dir(project, letterboxd / _PROBE_CACHE)),
+        *(["--refresh"] if refresh else []),
+        *(["--cache-only"] if cache_only else []),
+        *([f"--control-id={control_id}"] if control_id is not None else []),
     ]
     return rl_request.ToolLine(tool="retrolog_probe", argv=tuple(argv))
 
@@ -345,21 +436,30 @@ def _backup_path(project: rl_project.Project, fields: Mapping[str, object]) -> P
     return project.folder / str(value)
 
 
+def _current_path(project: rl_project.Project, fields: Mapping[str, object]) -> Path:
+    """Optional `--current` override, else the project's Letterboxd account export."""
+    if "current" not in fields or fields["current"] is None:
+        return account_path(project, "letterboxd")
+    value = fields["current"]
+    if not rl_json.is_text(value):
+        raise RequestError("current must be a non-empty path to the current export")
+    return project.folder / str(value)
+
+
 def restore_line(
     project: rl_project.Project, fields: Mapping[str, object]
 ) -> rl_request.ToolLine:
-    """`retrolog_restore` after the import: shown, never run.
+    """`retrolog_restore` after the import.
 
-    `--current` is the Letterboxd account export the project names, the one the
-    round was judged on, which restore's run order takes after the deletion;
-    `--backup` is the export the operator kept from before it, which the project
-    does not hold, so the page names it in `fields`. Both are only read.
+    `--current` defaults to the Letterboxd account export the project names,
+    unless `fields` supplies an explicit `current` path; `--backup` is the
+    export kept from before the deletion. Both are only read.
     """
     argv = [
         "--backup",
         str(_backup_path(project, fields)),
         "--current",
-        str(account_path(project, "letterboxd")),
+        str(_current_path(project, fields)),
         "--out",
         str(output_dir(project, Path(EXPORT_DIR) / "letterboxd" / RESTORE_DIR)),
     ]

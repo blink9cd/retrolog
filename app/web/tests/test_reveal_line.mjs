@@ -24,7 +24,10 @@ test("only a resolve folder's review page is one a refusal may name", () => {
   for (const page of ["../review.html", "resolved-films/x.html", 7, null]) {
     assert.equal(isReviewPage(page), false);
   }
-  assert.match(pageLineText("resolved-films/review.html"), /^Write the review/);
+  assert.match(
+    pageLineText("resolved-films/review.html"),
+    /^This review entry is too large/,
+  );
 });
 
 test("inFolder joins with one slash", () => {

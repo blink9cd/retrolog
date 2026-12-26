@@ -12,6 +12,7 @@ public final class MenuBuilder: NSObject {
   private let appName: String
   private let items: [MenuItemSpec]
   private let settingsMenu: Bool
+  private let doctorAction: String?
   private let onMenu: @MainActor (String) -> Void
   private let onRecent: @MainActor (String) -> Void
   private let onClearRecents: @MainActor () -> Void
@@ -23,6 +24,7 @@ public final class MenuBuilder: NSObject {
   /// `onClearRecents`.
   public init(
     appName: String, items: [MenuItemSpec], settingsMenu: Bool = false,
+    doctorAction: String? = nil,
     onMenu: @escaping @MainActor (String) -> Void,
     onRecent: @escaping @MainActor (String) -> Void,
     onClearRecents: @escaping @MainActor () -> Void
@@ -30,6 +32,7 @@ public final class MenuBuilder: NSObject {
     self.appName = appName
     self.items = items
     self.settingsMenu = settingsMenu
+    self.doctorAction = doctorAction
     self.onMenu = onMenu
     self.onRecent = onRecent
     self.onClearRecents = onClearRecents
@@ -73,9 +76,14 @@ public final class MenuBuilder: NSObject {
     menu.addItem(
       withTitle: "About \(appName)",
       action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
-    if settingsMenu {
+    if settingsMenu || doctorAction != nil {
       menu.addItem(.separator())
+    }
+    if settingsMenu {
       menu.addItem(pageItem("Settings…", MenuItem.settings.rawValue, key: ","))
+    }
+    if doctorAction != nil {
+      menu.addItem(pageItem("Preflight / Doctor…", MenuItem.doctor.rawValue, key: ""))
     }
     menu.addItem(.separator())
     menu.addItem(

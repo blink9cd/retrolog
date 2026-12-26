@@ -16,7 +16,9 @@ from collections.abc import Mapping
 from pathlib import Path
 from types import MappingProxyType
 
+import rl_bounds
 import rl_envelope
+import rl_export_review
 import rl_json
 import rl_lines
 import rl_project
@@ -75,9 +77,21 @@ def _round_fields(
     record_path = out / "round.json"
     _write_record(project, record_path, record)
     warnings = (_NO_FINGERPRINT,) if stamp is None else ()
-    # The record keeps every file; the reply's list is cut to its budget.
-    files, bound = rl_results.bounded(record["files"], _relative(project, record_path))
-    return {**record, "files": files, **bound, "round": out.name}, warnings
+    # The record keeps every file; the reply's list and review preview share FIELD_BUDGET.
+    files, bound = rl_results.bounded(
+        record["files"],
+        _relative(project, record_path),
+        budget=rl_bounds.EXPORT_FILES_BUDGET,
+    )
+    review_entries, review_truncated = rl_export_review.preview_entries(out)
+    return {
+        **record,
+        "files": files,
+        **bound,
+        "round": out.name,
+        "review_entries": review_entries,
+        "review_truncated": review_truncated,
+    }, warnings
 
 
 def _dry_run_fields(
@@ -96,7 +110,13 @@ def _dry_run_fields(
         "held": None,
     }
     _write_record(project, out.parent / "dry-run.json", record)
-    return {**record, "truncated": False, "whole": None}, ()
+    return {
+        **record,
+        "truncated": False,
+        "whole": None,
+        "review_entries": [],
+        "review_truncated": False,
+    }, ()
 
 
 def _test_film_fields(
@@ -108,7 +128,14 @@ def _test_film_fields(
     files, bound = rl_results.bounded(
         rl_results.import_files(out, service), _relative(project, out)
     )
-    fields = {"kinds": None, "held": None, "files": files, "fingerprint": None}
+    fields = {
+        "kinds": None,
+        "held": None,
+        "files": files,
+        "fingerprint": None,
+        "review_entries": [],
+        "review_truncated": False,
+    }
     return {**fields, **bound}, ()
 
 

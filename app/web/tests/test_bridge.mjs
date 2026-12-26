@@ -175,7 +175,7 @@ test("an action name is required", () => {
 test("ids stay valid and distinct past many calls", () => {
   const { bridge, posted } = harness();
   for (let index = 0; index < 1000; index += 1) {
-    bridge.call("token-status");
+    bridge.call("probe-interpreter");
   }
   assert.equal(new Set(posted.map((m) => m.id)).size, 1000);
   assert.match(posted.at(-1).id, ID_PATTERN);
@@ -207,11 +207,11 @@ test("over the mock shell: a queued reply, an unknown action, an event", async (
   const events = [];
   const bridge = createBridge(shell.post, (event) => events.push(event));
   shell.connect(bridge.receive);
-  shell.queue("token-status", { schema: 1, result: { present: true } });
+  shell.queue("probe-interpreter", { schema: 1, result: { ok: true } });
   shell.queue("run-parse", { error: { kind: "busy", detail: "running" } });
-  assert.deepEqual(await bridge.call("token-status"), {
+  assert.deepEqual(await bridge.call("probe-interpreter"), {
     schema: 1,
-    result: { present: true },
+    result: { ok: true },
   });
   await assert.rejects(bridge.call("run-parse"), { kind: "busy" });
   await assert.rejects(bridge.call("run-survey"), { kind: "unknown-action" });

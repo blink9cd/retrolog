@@ -9,7 +9,6 @@ import {
   OVERRIDES_NOT_CREATED_YET,
 } from "../js/settings_pane.js";
 import { isWindowSync } from "../js/settings_window.js";
-import { SETUP_LINES } from "../js/token_setup.js";
 import {
   FOLDER,
   INPUTS,
@@ -25,13 +24,9 @@ import {
   startedSettings,
 } from "./dom_helpers.mjs";
 
-const READY_TOKEN = { present: true, mode_ok: true, reason: null };
-const MISSING_TOKEN = { present: false, mode_ok: false, reason: null };
-const UNREADABLE_TOKEN = {
-  present: false,
-  mode_ok: false,
-  reason: "PermissionError",
-};
+const READY_TOKEN = { configured: true, mode_ok: true };
+const MISSING_TOKEN = { configured: false, mode_ok: false };
+const BAD_MODE_TOKEN = { configured: true, mode_ok: false };
 
 test("open-settings and sync-window are native actions", () => {
   assert.ok(NATIVE_ACTIONS.includes("open-settings"));
@@ -61,8 +56,7 @@ test("Settings window (#settings) hides main frame chrome and shows Settings", a
     assert.equal(byId(win, `config-${key}-open`).disabled, true);
     assert.equal(byId(win, `config-${key}-reveal`).disabled, true);
   }
-  assert.equal(byId(win, "token-setup").hidden, false);
-  assert.equal(byId(win, "token-lines").textContent, SETUP_LINES.join("\n"));
+  assert.equal(byId(win, "token-configure").textContent, "Set TMDb token…");
 });
 
 test("Settings window mode is injectable via options.mode", async () => {
@@ -91,9 +85,12 @@ test("Settings window updates all sections on window-sync and resets when closed
   assert.equal(byId(win, "project-excludes").value, "*music*");
   assert.equal(
     byId(win, "token-status").textContent,
-    "The TMDb token file is in place.",
+    "The TMDb token is configured.",
   );
-  assert.equal(byId(win, "token-setup").hidden, true);
+  assert.equal(
+    byId(win, "token-configure").textContent,
+    "Update or remove TMDb token…",
+  );
   assert.equal(byId(win, "config-rules-open").disabled, false);
   assert.equal(byId(win, "config-overrides-open").disabled, true);
   assert.equal(
@@ -110,7 +107,7 @@ test("Settings window updates all sections on window-sync and resets when closed
   // App-wide token status is preserved across project close even when token is null.
   assert.equal(
     byId(win, "token-status").textContent,
-    "The TMDb token file is in place.",
+    "The TMDb token is configured.",
   );
   // Sync with no token property leaves existing token alone; malformed sync is ignored.
   win.pageApp.receive({
@@ -160,29 +157,36 @@ test("Settings window menu settings refreshes token, focuses target, and syncs b
   assert.equal(win.document.activeElement, byId(win, "lists-choose"));
   assert.deepEqual(scrolled, [{ block: "nearest" }]);
 
-  // Token target re-focuses token-heading if refreshToken hides setup lines.
-  const held = deferred();
-  answers["token-status"] = () => held.promise;
-  win.pageApp.receive({ event: "menu", item: "settings", target: "token" });
-  assert.equal(win.document.activeElement, byId(win, "token-copy"));
-  held.resolve(envelope(READY_TOKEN));
+  // Excludes target focuses the excludes field.
+  win.pageApp.receive({ event: "menu", item: "settings", target: "excludes" });
   await settle();
-  assert.equal(byId(win, "token-setup").hidden, true);
-  assert.equal(win.document.activeElement, byId(win, "token-heading"));
+  assert.equal(win.document.activeElement.id, "project-excludes");
+
+  // Token target focuses token-configure and refreshes token status.
+  const held = deferred();
+  answers["secret-status"] = () => held.promise;
+  win.pageApp.receive({ event: "menu", item: "settings", target: "token" });
+  assert.equal(win.document.activeElement, byId(win, "token-configure"));
+  held.resolve({ id: "tmdb-token", ...READY_TOKEN });
+  await settle();
+  assert.equal(win.document.activeElement, byId(win, "token-configure"));
   const syncs = posted.filter((m) => m.action === "sync-window");
   assert.deepEqual(syncs.at(-1).request.state.token, READY_TOKEN);
 
   // An overtaken token refresh does not re-focus or overwrite.
   const stale = deferred();
-  answers["token-status"] = () => stale.promise;
+  answers["secret-status"] = () => stale.promise;
   win.pageApp.receive({ event: "menu", item: "settings", target: "token" });
-  answers["token-status"] = () => envelope(UNREADABLE_TOKEN);
+  answers["secret-status"] = () => ({ id: "tmdb-token", ...BAD_MODE_TOKEN });
   win.pageApp.receive({ event: "menu", item: "settings" });
   await settle();
   assert.equal(win.document.activeElement, byId(win, "settings-heading"));
-  stale.resolve(envelope(MISSING_TOKEN));
+  stale.resolve({ id: "tmdb-token", ...MISSING_TOKEN });
   await settle();
-  assert.equal(byId(win, "token-setup").hidden, true);
+  assert.match(
+    byId(win, "token-status").textContent,
+    /permissions need fixing/,
+  );
 });
 
 test("Settings window saving lists or excludes sends sync-window back", async () => {
@@ -364,7 +368,7 @@ test("Settings window ignores in-flight choose-folder and save-project after pro
   const heldChoose = deferred();
   const heldSave = deferred();
   const answers = defaultAnswers({
-    "token-status": () => ({ error: { kind: "backend", detail: "offline" } }),
+    "secret-status": () => ({ error: { kind: "native", detail: "offline" } }),
     "choose-folder": () => heldChoose.promise,
     "save-project": () => heldSave.promise,
   });
@@ -457,4 +461,15 @@ test("Main window swallows sync-window errors cleanly without showing problem pa
     }),
   );
   assert.equal(byId(win, "problem").hidden, true);
+});
+
+test("Settings says an exclude matches the whole path, with an example", () => {
+  const { win } = startedSettings();
+  const hint = byId(win, "excludes-hint");
+  assert.match(hint.textContent, /path from the lists folder/);
+  assert.match(hint.textContent, /\*\/music\*\.docx/);
+  assert.equal(
+    byId(win, "project-excludes").getAttribute("aria-describedby"),
+    "excludes-hint",
+  );
 });

@@ -10,6 +10,7 @@ let package = Package(
   platforms: [.macOS(.v14)],
   products: [
     .library(name: "PageAppCore", targets: ["PageAppCore"]),
+    .library(name: "PageAppLive", targets: ["PageAppLive"]),
     .executable(name: "page-app", targets: ["page-app"]),
   ],
   dependencies: [
@@ -17,8 +18,8 @@ let package = Package(
     .package(path: "../../menubar_kit/swift")
   ],
   targets: [
-    // No Process, no file access, and no WebKit: everything here is a pure function of its
-    // inputs, so all of it is measured at 100% region coverage.
+    // No Process and no WebKit: plain types, policy, and self-contained secret storage,
+    // all measured at 100% region coverage.
     .target(name: "PageAppCore"),
     // The real-host layer: the window and its web view, the menus, the panels, the request
     // files, and the runner. It holds no logic a test could reach in PageAppCore, and is

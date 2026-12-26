@@ -4,8 +4,10 @@ The Retrolog Dock app: the manifest, the entry script, and the icons that `page_
 builds into a regular Mac app. The app shows the page under `web/` and runs the backend
 `rl_app/rl_app.py` for each action the page asks for, so the operator works through the
 retrolog tools' survey, parse, resolve with review, and export rounds on one project
-folder, configures the project in Settings (opening the three TOML files in the default
-editor and validating each before a run), and gets the import files only through a
+folder, configures the project in Settings (with guided TOML editors, a native
+secret sheet for the TMDb token, and **Open in Editor**), runs preflight checks in
+**Preflight / Doctor**, pages through large reviews in-app, inspects export round
+reviews, runs probe and restore in-app, and gets the import files only through a
 checked, confirmed, and recorded handover.
 
 Everything but the manifest, the page, the icons, the backend, and one install check is
@@ -75,28 +77,65 @@ either. The lists and the account exports are only read.
    **Open Settings...** in a missing-setting notice, to open the separate macOS **Settings**
    window (closed with `Cmd-W` or the window close button). The main and Settings windows
    stay in sync through the kit's native `open-settings` and `sync-window` actions. Settings
-   holds the lists folder, the excludes, and Show in Finder; the TMDb token status (checking
-   the file's mode 600 only, never reading the token) with its setup lines to copy; and the
+   holds the lists folder (picked with the native `choose-folder` panel), the excludes,
+   pipeline settings (`survey.group_depth`, `samples`, `no_convert`, `max_file_mb`, and
+   `timeout`; `resolve.directors`, `vote_ratio`, `vote_floor`, `research`, `contact` /
+   `RETROLOG_CONTACT`, and `timeout`; and `export.<service>.rows_per_file`, `max_bytes`,
+   and `timeout`), and Show in Finder; the TMDb token status (via the native
+   `secret-status` action, checking the file's mode `0600` or `0400` and rejecting
+   symlinks, never reading the token into JavaScript or HTML) managed through the native
+   `open-secret-sheet` sheet (including in-app permission and symlink recovery); and the
    three TOML config files (`rules.toml`, `overrides.toml`, and `export.toml`), each with
-   **Open in Editor** (through the native `open-file` action) and **Show in Finder**. When
+   **Edit…** (a guided form editor backed by `read-config` and `save-config`, with
+   loader validation, atomic writes, unknown-key cleanup, warnings before stripping TOML
+   comments or dropping `cutoff` or `omit` fields when disabling a service, and recovery
+   buttons on syntax errors), **Open in Editor** (through the native `open-file` action),
+   and **Show in Finder**. When
    a required setting is missing (the lists folder for survey and parse, or the TMDb token
-   for a film resolve), the main window shows a notice with **Open Settings...** and
-   disables the runs that need it.
-3. **Edit and validate the TOML files.** Edit the three TOML files in your default editor
-   using **Open in Editor** in Settings. Before each run, the backend validates every TOML
-   file that run reads using the tool's own loader (`validate-toml`); a broken file
-   refuses the run with the loader's error and an **Open in Editor** button.
-4. **Run the stages.** Survey, parse, and resolve (films and books) each have Run, Stop,
+   for a film resolve), the main window shows a notice with **Open Settings…** and
+   disables the runs that need it. An exclude is a pattern matched against a file's whole
+   path from the lists folder, so `*/music*.docx` matches in every year folder and
+   `music*.docx` matches none.
+3. **Run Preflight / Doctor.** Choose **Preflight / Doctor…** from the app menu (wired
+   through `doctor_action` to the `doctor` action), usable with or without a project open.
+   It checks Python, `docx`, `lxml`, the TMDb token, the five required pipeline tools, and
+   (when a project is open or failed to open) the project folder, stage room, lists
+   folder, `handovers.json`, export account paths, and TOML files, attaching inline action
+   buttons for Settings, the native secret sheet, **Open in Editor**, **Show in Finder**,
+   Export, and in-app recovery (`clear-stale-ticks` and `move-handovers-aside` via
+   `recover-project`).
+4. **Edit and validate the TOML files.** Edit `rules.toml`, `overrides.toml`, and
+   `export.toml` in Settings with **Edit…** (`read-config` and `save-config`) or in your
+   default editor with **Open in Editor** (`open-file`). Before each run, the backend
+   validates every TOML file that run reads using the tool's own loader (`validate-toml`);
+   a broken file refuses the run with the loader's error and an **Open in Editor**
+   button.
+5. **Run the stages.** Survey, parse, and resolve (films and books) each have Run, Stop,
    the elapsed time, and Copy command, which gives the same run as a command line. A stopped
    resolve loses nothing: run it again and it resumes from its cache. Export has its own pane
-   (below), with Stop but no elapsed time; it offers Copy command for a dry run and a test
-   film, never for a real round, whose files only the handover may reach.
-5. **Review.** The review pane is the review tool's own page script, loaded from the
-   bundle's `vendor/` folder. Picks save themselves in the project; Apply, stoppable while
-   it runs, writes `overrides.toml` through the review tool, then offers resolve again. A
-   review too large for the pane gives the command line that writes the review tool's own
-   page instead.
-6. **Export and hand over.** See the next section.
+   (below), with Stop but no elapsed time; it offers Copy command for a dry run, a test
+   film, probe, and restore, never for a real round, whose files only the handover may
+   reach. The export pane also includes **Inspect round review** (`read-export-review`,
+   filterable by kind and paginated, alongside prioritized preview entries returned by
+   `run-export`), a confirmation-gated Letterboxd **Run probe…** runner (`run-probe`,
+   which requires explicit confirmation before contacting Letterboxd unless `cache_only`
+   is set), and a Letterboxd **Run restore** runner (`run-restore`, using the project's
+   account export or an optional `current` export picked through `choose-file` with
+   `directories: true`). After a parse,
+   each file that matched no media pattern (often a music list) or could not be read is
+   listed with **Exclude this file**, which adds that one file to the excludes; run parse
+   again to leave it out.
+6. **Review.** The review pane is the review tool's own page script, loaded from the
+   bundle's `vendor/` folder, with in-app pagination (`review-load` slices by `page` and
+   `page_size`, default 50 and max 100, bounded to the reply budget). Picks save
+   themselves in the project (`review-save`, passing `merge: true` when paginated); Forget
+   confirms across all pages before clearing saved answers. Page switches and Apply flush
+   any pending or in-flight save before proceeding; Apply, stoppable while it runs, sends
+   `from_saved: true` on multi-page reviews so `review-apply` writes `overrides.toml`
+   across every page through the review tool, then offers resolve again. If a single
+   review entry is too large for the pane, the pane lets you generate and open the review
+   tool's own standalone page (`run-review-page`) and also offers its command line.
+7. **Export and hand over.** See the next section.
 
 `web/README.md` documents the page itself, view by view.
 
@@ -115,7 +154,11 @@ the operator's own ticks (a fresh account export, and the test film or the books
 first, by service). When every gate passes, **Hand over** shows a native confirmation whose
 default button is Cancel, naming each file and its rows. Only on a click of its confirm
 button does `record-handover` check the automatic gates again itself and append the round to
-the project's `handovers.json`, after which the page shows the round folder in Finder.
+the project's `handovers.json`, after which the page shows the round folder in Finder. If
+`handovers.json` is unreadable or corrupt, the pane offers in-app recovery
+(`recover-project` with `move-handovers-aside`) to back it up or unlink a leaf symlink. If
+`project.json` exceeds its reply budget on open, the problem panel and Doctor offer
+`recover-project` with `clear-stale-ticks` to clear saved handover ticks and reopen.
 
 ## What the manifest sets
 
@@ -124,12 +167,20 @@ the project's `handovers.json`, after which the page shows the round folder in F
 - **Actions.** Only the actions below may run, each through the backend. Each has a time
   limit, past which the app kills the run; only the runs may be stopped early with the
   `cancel` native action.
-- **Settings menu and `open-file`.** `settings_menu` is `true`, adding **Settings...**
-  (`Cmd-,`) to the app menu; choosing it opens or raises the separate **Settings** window
-  (`index.html#settings`, synced with the main window via the native `open-settings` and
-  `sync-window` actions, and closed with `Cmd-W` or the window close button).
-  `open_file_extensions` is `[".toml"]`, permitting the native `open-file` action to open
-  regular `.toml` files with their default app while refusing symlinks, Finder aliases,
+- **Settings menu, `secrets`, `doctor_action`, and `open-file`.** `settings_menu` is
+  `true`, adding **Settings...** (`Cmd-,`) to the app menu; choosing it opens or raises
+  the separate **Settings** window (`index.html#settings`, synced with the main window via
+  the native `open-settings` and `sync-window` actions, and closed with `Cmd-W` or the
+  window close button). `secrets` declares `tmdb-token` (stored at
+  `~/.config/retrolog/tmdb.env`, key `RETROLOG_TMDB_TOKEN`, mode `0600`), managed through
+  the kit's native `secret-status` and `open-secret-sheet` actions. `doctor_action` is
+  `"doctor"`, wiring **Preflight / Doctor…** in the app menu to the backend's `doctor`
+  action. Project and lists folders are chosen with the kit's native `choose-folder`
+  action; account, backup, and current exports use `choose-file` (allowing folders with
+  `directories: true` for Letterboxd).
+  `open_file_extensions` is `[".toml", ".md", ".html"]`, permitting the native `open-file`
+  action to open regular `.toml`, `.md`, and `.html` files (config files, `review.md`, and
+  `review.html`) with their default app while refusing symlinks, Finder aliases,
   bundles, and executables.
 - **What ships.** Only the web root's entries `web_include` names (`index.html`, `css`,
   `js`) are copied into the app, so the page's development files, tests, and tool configs
@@ -148,9 +199,15 @@ the install probe certified the interpreter (no user site folder, no `PYTHON*` v
 
 | Action | Time limit | May be stopped with `cancel` |
 | --- | --- | --- |
-| `new-project`, `open-project`, `save-project`, `validate-toml`, `token-status`, `probe-interpreter`, `command-line`, `review-load`, `review-save`, `check-handover`, `record-handover` | 30 s | no |
-| `run-survey`, `run-parse`, `run-export`, `review-apply` | 300 s | yes |
-| `run-resolve` | 3600 s, the kit's maximum | yes |
+| `new-project`, `open-project`, `save-project`, `validate-toml`, `read-config`, `save-config`, `doctor`, `probe-interpreter`, `command-line`, `read-export-review`, `recover-project`, `review-load`, `review-save`, `check-handover`, `record-handover` | 30 s | no |
+| `run-survey`, `run-parse`, `run-export`, `run-restore`, `run-review-page`, `review-apply` | 300 s | yes |
+| `run-resolve`, `run-probe` | 3600 s, the kit's maximum | yes |
+
+`read-config` and `save-config` back the guided editor for `rules.toml`, `overrides.toml`,
+and `export.toml`; `doctor` runs preflight checks; `read-export-review` filters and pages
+an export round's `review.json`; `recover-project` handles `clear-stale-ticks` and
+`move-handovers-aside`; and `run-restore`, `run-probe`, and `run-review-page` run
+`retrolog_restore`, `retrolog_probe`, and `retrolog_review --mode page` in-app.
 
 ## Files
 

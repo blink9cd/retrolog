@@ -62,10 +62,8 @@ class TestEachAction(unittest.TestCase):
         request = fx.parse("validate-toml", {"name": "export", "text": "x"})
         self.assertEqual((request.name, request.text), ("export", "x"))
 
-    def test_token_status_and_probe_read_nothing(self) -> None:
-        for action in ("token-status", "probe-interpreter"):
-            with self.subTest(action=action):
-                self.assertEqual(fx.parse(action, {}).action, action)
+    def test_probe_reads_nothing(self) -> None:
+        self.assertEqual(fx.parse("probe-interpreter", {}).action, "probe-interpreter")
 
     def test_command_line_reads_a_run_and_optional_fields(self) -> None:
         bare = fx.parse("command-line", {"folder": _FOLDER, "run": "run-parse"})
@@ -94,39 +92,39 @@ class TestRefusals(unittest.TestCase):
 
     def test_oversize(self) -> None:
         payload = b" " * (rl_request.MAX_REQUEST_BYTES + 1)
-        self._refused("token-status", payload, "bytes")
+        self._refused("probe-interpreter", payload, "bytes")
 
     def test_not_utf8(self) -> None:
-        self._refused("token-status", b"\xff", "UTF-8")
+        self._refused("probe-interpreter", b"\xff", "UTF-8")
 
     def test_not_json(self) -> None:
-        self._refused("token-status", b"{", "JSON")
+        self._refused("probe-interpreter", b"{", "JSON")
 
     def test_a_constant_json_does_not_allow(self) -> None:
-        self._refused("token-status", b'{"a": NaN}', "JSON")
+        self._refused("probe-interpreter", b'{"a": NaN}', "JSON")
 
     def test_too_deep(self) -> None:
-        self._refused("token-status", b"[" * 100000 + b"]" * 100000, "JSON")
+        self._refused("probe-interpreter", b"[" * 100000 + b"]" * 100000, "JSON")
 
     def test_deeper_than_the_cap_though_it_parses(self) -> None:
         payload = b'{"a": ' + b"[" * 40 + b"]" * 40 + b"}"
-        self._refused("token-status", payload, "levels deep")
+        self._refused("probe-interpreter", payload, "levels deep")
 
     def test_at_the_cap_reaches_the_field_check(self) -> None:
         payload = b'{"a": ' + b"[" * 30 + b"]" * 30 + b"}"
-        self._refused("token-status", payload, "does not read the field 'a'")
+        self._refused("probe-interpreter", payload, "does not read the field 'a'")
 
     def test_not_an_object(self) -> None:
-        self._refused("token-status", b"[]", "object")
+        self._refused("probe-interpreter", b"[]", "object")
 
     def test_a_repeated_key(self) -> None:
-        self._refused("token-status", b'{"a": 1, "a": 2}', "twice")
+        self._refused("probe-interpreter", b'{"a": 1, "a": 2}', "twice")
 
     def test_a_missing_field(self) -> None:
         self._refused_json("open-project", {}, "needs the field 'folder'")
 
     def test_an_unknown_field(self) -> None:
-        self._refused_json("token-status", {"x": 1}, "does not read the field 'x'")
+        self._refused_json("probe-interpreter", {"x": 1}, "does not read the field 'x'")
 
     def test_a_relative_folder(self) -> None:
         self._refused_json("open-project", {"folder": "rel"}, "absolute")
@@ -186,7 +184,7 @@ class TestRefusals(unittest.TestCase):
     def test_a_long_unknown_key_is_shown_cut(self) -> None:
         key = "k" * 500
         with self.assertRaises(rl_request.RequestError) as caught:
-            fx.parse("token-status", {key: 1})
+            fx.parse("probe-interpreter", {key: 1})
         self.assertLess(len(str(caught.exception)), 200)
 
 

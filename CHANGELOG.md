@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.5.0 - 2026-12-26
+
+### Added
+
+- `app`: full GUI/CLI parity controls in the macOS app, including in-app settings editing,
+  secret entry sheet, cancel process-group cleanup, and preflight checks.
+
+### Changed
+
+- Hardened project switching with open config editors, `open-file` path refusal, POSIX
+  `flock` locking, and standalone Python 3.12 / Swift export verification.
+
 ## 0.4.0 - 2026-12-17
 
 ### Added
@@ -14,6 +26,20 @@
   passed).
 - macOS Dock app (`app/`): now included alongside a pre-rendered
   `app/icon/AppIcon.icns`, so installing does not require Inkscape (see `app/app.md`).
+  Includes the separate **Settings** window (`Cmd-,`, synced via `open-settings` and
+  `sync-window`), native TMDb secret sheet (`secret-status` and `open-secret-sheet`,
+  owner-only `0600`/`0400`, symlink-rejecting), guided TOML editors for `rules.toml`,
+  `overrides.toml`, and `export.toml` (`read-config` and `save-config` with loader
+  validation, unknown-key cleanup, and comment/field-loss warnings), pipeline settings
+  controls (`--no-convert`, `--max-file-mb`, `RETROLOG_CONTACT`, and per-tool
+  `--timeout`), **Preflight / Doctor** (`doctor` / `doctor_action`), pre-run TOML
+  validation (`toml_error` with **Open in Editor**), in-app recovery (`recover-project`
+  with `clear-stale-ticks` and `move-handovers-aside`), in-app review pagination
+  (`review-load` `page`/`page_size`/`pagination`, `review-save` `merge`, `review-apply`
+  `from_saved`, and multi-page Forget confirmation), `run-review-page`, Export round
+  review inspection (`read-export-review` plus preview entries in `run-export`),
+  confirmation-gated `run-probe`, and `run-restore` with optional `current` export
+  override.
 
 ### Changed
 

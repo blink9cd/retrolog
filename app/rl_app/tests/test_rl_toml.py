@@ -124,6 +124,10 @@ class TestCheckProjectToml(fx.FolderCase):
         self.assertIsNotNone(dangling)
         self.assertIn("FileNotFoundError", str(dangling))
 
+        with mock.patch("rl_files.stat.S_ISREG", return_value=False):
+            non_regular = rl_toml.check_project_toml(self.project.folder, "rules")
+        self.assertEqual(non_regular, "is not a regular file")
+
     @unittest.skipUnless(sys.platform != "win32", "requires POSIX FIFO")
     def test_fifo_is_refused_without_blocking(self) -> None:
         _mkfifo(self.project.folder / "overrides.toml")
@@ -326,7 +330,7 @@ class TestPreRunTomlRefusal(rf.RunCase):
         run_tool.assert_not_called()
         self.assertEqual((reply["exit"], reply["result"]["outcome"]), (2, "refused"))
         self.assertNotIn("toml_error", reply["result"])
-        self.assertIn("umask 077", reply["report"])
+        self.assertIn("Settings -> TMDb token", reply["report"])
 
     def test_pre_run_faults_are_refused_for_every_stage(self) -> None:
         folder = self._prepare_all_stages()

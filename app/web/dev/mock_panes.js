@@ -231,8 +231,8 @@
         const page = `${folder}/review.html`;
         const report =
           "this review is too large for the app's review pane; review it on the " +
-          `review tool's own page, ${page}, which works standalone: copy the ` +
-          "pane's command line to write it\n";
+          `review tool's own page, ${page}, which works standalone: generate it ` +
+          "here or copy the command line to write it\n";
         const result = { medium, page, page_exists: false };
         return envelope("review-load", result, 2, report);
       }

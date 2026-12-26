@@ -1,6 +1,6 @@
-"""rl_actions: the seven core actions, which manage a project rather than run a tool.
+"""rl_actions: the six core actions, which manage a project rather than run a tool.
 
-`new-project`, `open-project`, `save-project`, `validate-toml`, `token-status`,
+`new-project`, `open-project`, `save-project`, `validate-toml`,
 `probe-interpreter`, and `command-line`. Each takes a parsed `Request` and
 returns an `Answer`: exit 0 answered, exit 2 refused with the reason as the
 report. A `RequestError` a handler raises (a folder in a git work tree, a path
@@ -24,7 +24,6 @@ import rl_project
 import rl_request
 import rl_runs
 import rl_stages
-import rl_token
 import rl_toml
 import rl_rounds
 import rl_tools
@@ -115,20 +114,6 @@ def validate_toml(request: rl_request.Request) -> Answer:
     return _checked(error, f"{rl_toml.toml_file(name)} is valid")
 
 
-def token_status(request: rl_request.Request) -> Answer:
-    """Answer whether resolve's default token file is present and private."""
-    status = rl_token.token_status(rl_token.default_token_path())
-    return Answer(
-        exit=rl_envelope.EXIT_OK,
-        report="",
-        result={
-            "present": status.present,
-            "mode_ok": status.mode_ok,
-            "reason": status.reason,
-        },
-    )
-
-
 def probe_interpreter(request: rl_request.Request) -> Answer:
     """Answer the interpreter's version and whether docx and lxml import: exit 2 if not."""
     probe = rl_interpreter.probe()
@@ -191,7 +176,6 @@ ACTIONS: Mapping[str, rl_request.Handler] = MappingProxyType(
         "open-project": open_project,
         "save-project": save_project,
         "validate-toml": validate_toml,
-        "token-status": token_status,
         "probe-interpreter": probe_interpreter,
         "command-line": command_line,
     }

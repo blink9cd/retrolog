@@ -1,13 +1,12 @@
-// review_page_line.js: what the review pane offers for a review too large for
-// it.
+// review_page_line.js: what the review pane offers for a review entry too large
+// for the embedded pane.
 //
 // `review-load` refuses such a review, naming the review tool's own page
 // (`page`, project-relative) and whether it exists yet (`page_exists`). The
-// line says so, shows the runnable command that writes the page (the core
-// `command-line` action's `review-page` line, as pasted it runs) with Copy,
-// and offers Show in Finder only once the page exists, since revealing a file
-// not there shows nothing. Every string reaches the DOM through textContent.
-import { mountRevealLine } from "./reveal_line.js";
+// line offers an in-app Generate review page button (`run-review-page`), Open
+// page (`open-file`), and Show in Finder (`reveal`). Every string reaches the
+// DOM through textContent.
+import { inFolder, mountRevealLine } from "./reveal_line.js";
 import { firstLine } from "./text.js";
 
 /** The only pages the line names: a resolve folder's review page. */
@@ -27,14 +26,15 @@ export function isReviewPage(page) {
  * @param {string} page
  */
 export function pageLineText(page) {
-  return `Write the review's own page, ${page}, with this command, then open it:`;
+  return `This review entry is too large for the pane. Generate its standalone page, ${page}, here and open it:`;
 }
 
 /**
- * Wire the line: `page` is the reveal line (box, text, reveal), `line` the
- * command and its Copy.
+ * Wire the line: `page` is the reveal line (box, text, reveal), `line` holds
+ * the optional Generate, Open, and legacy Command controls.
  * @param {{box: HTMLElement, text: HTMLElement, reveal: HTMLButtonElement}} page
- * @param {{command: HTMLElement, copy: HTMLButtonElement}} line
+ * @param {{generate?: HTMLButtonElement, open?: HTMLButtonElement,
+ *   command: HTMLElement, copy: HTMLButtonElement}} line
  * @param {{folder: () => string | null,
  *   ask: (action: string, request: object) => Promise<any>,
  *   copy: (text: string, done: string) => Promise<void>,
@@ -42,52 +42,77 @@ export function pageLineText(page) {
  */
 export function mountReviewPageLine(page, line, deps) {
   const reveal = mountRevealLine(page, deps);
-  let command = "";
+  /** @type {string | null} */
+  let currentPage = null;
+  let currentMedium = "film";
 
-  line.copy.addEventListener("click", () =>
-    deps.copy(command, "Copied the command."),
-  );
-
-  /** @param {string} text */
-  function setCommand(text) {
-    command = text;
-    line.command.textContent = text;
-    line.copy.hidden = text === "";
+  function setControls(
+    /** @type {boolean} */ visible,
+    /** @type {boolean} */ exists,
+  ) {
+    if (line.generate) {
+      line.generate.hidden = !visible;
+    }
+    if (line.open) {
+      line.open.hidden = !visible || !exists;
+    }
+    line.command.hidden = true;
+    line.copy.hidden = true;
   }
+
+  line.generate?.addEventListener("click", async () => {
+    const folder = deps.folder();
+    if (folder === null || currentPage === null) {
+      return;
+    }
+    const reply = await deps.ask("run-review-page", {
+      folder,
+      medium: currentMedium,
+    });
+    if (reply === null) {
+      return;
+    }
+    if (reply.exit !== 0 || reply.result?.page_exists !== true) {
+      deps.say(firstLine(reply.report));
+      return;
+    }
+    reveal.show({ text: pageLineText(currentPage), path: currentPage });
+    setControls(true, true);
+    deps.say(`Generated ${currentPage}.`);
+  });
+
+  line.open?.addEventListener("click", () => {
+    const folder = deps.folder();
+    if (folder !== null && currentPage !== null) {
+      deps.ask("open-file", { path: inFolder(folder, currentPage) });
+    }
+  });
 
   return {
     /** Hide the line. */
     clear() {
+      currentPage = null;
       reveal.show(null);
-      setCommand("");
+      setControls(false, false);
     },
     /**
-     * Show the refusal's page for `medium`, and ask for its command line;
-     * `current` says whether the pane still shows that refusal after the ask.
-     * A result naming no review page shows nothing.
+     * Show the refusal's page controls for `medium`.
      * @param {Record<string, any>} result
      * @param {string} medium
      * @param {() => boolean} current
      */
     async show(result, medium, current) {
-      if (!isReviewPage(result.page)) {
+      if (!isReviewPage(result.page) || !current()) {
         return;
       }
-      const path = result.page_exists === true ? result.page : null;
-      reveal.show({ text: pageLineText(result.page), path });
-      const reply = await deps.ask("command-line", {
-        folder: deps.folder(),
-        run: "review-page",
-        fields: { medium },
+      currentPage = result.page;
+      currentMedium = medium;
+      const exists = result.page_exists === true;
+      reveal.show({
+        text: pageLineText(result.page),
+        path: exists ? result.page : null,
       });
-      if (reply === null || !current()) {
-        return;
-      }
-      if (reply.exit !== 0) {
-        deps.say(firstLine(reply.report));
-        return;
-      }
-      setCommand(String(reply.result.text));
+      setControls(true, exists);
     },
   };
 }

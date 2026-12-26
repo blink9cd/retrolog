@@ -47,13 +47,20 @@ _LIMITS = {
     "open-project": _QUICK,
     "save-project": _QUICK,
     "validate-toml": _QUICK,
-    "token-status": _QUICK,
+    "read-config": _QUICK,
+    "save-config": _QUICK,
+    "doctor": _QUICK,
     "probe-interpreter": _QUICK,
     "command-line": _QUICK,
     "run-survey": _RUN,
     "run-parse": _RUN,
     "run-resolve": (3600.0, True),
     "run-export": _RUN,
+    "read-export-review": _QUICK,
+    "run-restore": _RUN,
+    "run-probe": (3600.0, True),
+    "run-review-page": _RUN,
+    "recover-project": _QUICK,
     "review-load": _QUICK,
     "review-save": _QUICK,
     "review-apply": _RUN,
@@ -146,10 +153,17 @@ class ManifestTest(unittest.TestCase):
         self.assertEqual(tuple(_manifest().menu_items), ())
 
     def test_enables_settings_menu_and_toml_open_file(self) -> None:
-        """The manifest enables the Settings menu and ``.toml`` for ``open-file``."""
+        """The manifest enables Settings menu, ``.toml``/``.md``/``.html`` open-file, secrets, and doctor."""
         manifest = _manifest()
         self.assertIs(manifest.settings_menu, True)
-        self.assertEqual(manifest.open_file_extensions, (".toml",))
+        self.assertEqual(manifest.open_file_extensions, (".toml", ".md", ".html"))
+        self.assertEqual(manifest.doctor_action, "doctor")
+        self.assertEqual(len(manifest.secrets), 1)
+        secret = manifest.secrets[0]
+        self.assertEqual(secret.id, "tmdb-token")
+        self.assertEqual(secret.target, "~/.config/retrolog/tmdb.env")
+        self.assertEqual(secret.env_key, "RETROLOG_TMDB_TOKEN")
+        self.assertEqual(secret.mode, 0o600)
 
     def test_ships_only_runtime_web_entries(self) -> None:
         """The page ships, and no development file or tool config does."""
@@ -226,9 +240,10 @@ class ProbeTest(unittest.TestCase):
     def test_runs_the_backend_isolated_with_an_empty_request(self) -> None:
         """The probe is the backend's own action, run by the named interpreter."""
         runner = _FakeRunner(stdout=_PASSING)
-        self.assertIsNone(app.probe_interpreter(Path("/opt/py/bin/python3"), runner))
+        py = Path("/opt/py/bin/python3")
+        self.assertIsNone(app.probe_interpreter(py, runner))
         argv, timeout, request = runner.calls[0]
-        self.assertEqual(argv[:3], ["/opt/py/bin/python3", "-I", str(app.BACKEND)])
+        self.assertEqual(argv[:3], [str(py), "-I", str(app.BACKEND)])
         self.assertEqual(argv[3:5], ["--action", "probe-interpreter"])
         self.assertEqual(json.loads(request), {})
         self.assertEqual(timeout, app.PROBE_TIMEOUT_SECONDS)
@@ -357,7 +372,7 @@ class RunTest(unittest.TestCase):
         self.assertEqual(code, app.EXIT_COULD_NOT_RUN)
         self.assertEqual(kit.calls, [])
         self.assertEqual(err.getvalue().count("\n"), 1)
-        self.assertIn("/opt/py/bin/python3", err.getvalue())
+        self.assertIn(str(Path("/opt/py/bin/python3")), err.getvalue())
         self.assertIn("cannot import docx", err.getvalue())
 
     def test_the_default_kit_entry_names_this_manifest(self) -> None:

@@ -30,7 +30,7 @@
 // posted, `queue(action, reply)` sets the next reply for an action
 // (`{fixture: "<reply file>"}`, `{reply: <envelope>}`, or
 // `{error: {kind, detail}}`), `emit(message)` sends an event such as a menu
-// item, `token` is the token file's status as `token-status` answers it,
+// item, `token` is the token file's status as `secret-status` answers it,
 // `cut = true` makes survey's and parse's lists come back cut (`truncated`
 // and `whole`, as a list too large for one reply), `reviewTooLarge = true`
 // makes `review-load` refuse the review as too large for the pane, and
@@ -53,12 +53,16 @@
     "open-recent",
     "open-settings",
     "sync-window",
+    "open-secret-sheet",
+    "secret-status",
     "cancel",
     "confirm",
   ]);
   const NATIVE_DEFAULTS = {
     "choose-folder": { path: SAMPLE_FOLDER },
     "choose-file": { path: "/mock/Downloads/account-export.zip" },
+    "secret-status": { id: "tmdb-token", configured: false, mode_ok: false },
+    "open-secret-sheet": { id: "tmdb-token", configured: true, mode_ok: true },
     confirm: { confirmed: false },
   };
   // The backend's own token refusal (rl_runs.token_refusal), cut to its first
@@ -73,7 +77,7 @@
   const projects = new Map();
   let inFlight = false;
   const state = {
-    token: { present: false, mode_ok: false, reason: null },
+    token: { id: "tmdb-token", configured: false, mode_ok: false },
     cut: false,
     brokenToml: {},
   };
@@ -247,7 +251,7 @@
       return broken;
     }
     const film = request.medium === "film";
-    if (film && !(state.token.present && state.token.mode_ok)) {
+    if (film && !(state.token.configured && state.token.mode_ok)) {
       const result = { exit: 2, outcome: "refused", ...projectResult(entry) };
       return envelope("run-resolve", result, 2, NEEDS_TOKEN);
     }
@@ -273,7 +277,6 @@
     "new-project": newProject,
     "open-project": openProject,
     "save-project": saveProject,
-    "token-status": async () => envelope("token-status", { ...state.token }),
     "run-survey": runSurvey,
     "run-parse": runParse,
     "run-resolve": runResolve,
@@ -363,8 +366,12 @@
         delete held[name];
       }
     }
-    const reply =
-      (queued[action] ?? []).shift() ?? NATIVE_DEFAULTS[action] ?? {};
+    const defaultReply =
+      action === "secret-status" ? { ...state.token } : NATIVE_DEFAULTS[action];
+    const reply = (queued[action] ?? []).shift() ?? defaultReply ?? {};
+    if (action === "open-secret-sheet" && !reply.error) {
+      state.token = { ...reply };
+    }
     if (reply.error) {
       send({ id, ok: false, error: reply.error });
       return;

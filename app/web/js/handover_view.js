@@ -51,6 +51,9 @@ export const DECLINED = "Not handed over: nothing was revealed.";
 export const NO_REPLY =
   "No reply to the handover: nothing was revealed. Check the gates again to see whether it was logged.";
 
+/** What the pane says when the checked round wrote zero import files. */
+const NO_IMPORT_FILES = "This round wrote no import files to hand over.";
+
 /**
  * @typedef {{
  *   ask: (action: string, request: object) => Promise<any>,
@@ -61,6 +64,7 @@ export const NO_REPLY =
  *   rounds: () => Record<string, string[]> | undefined,
  *   service: () => string,
  *   changed: () => void,
+ *   inspectReview?: (kind?: string) => void,
  *   now: () => number,
  * }} HandoverDeps
  */
@@ -190,6 +194,20 @@ export function mountHandoverView(doc, els, deps) {
       reason.textContent = row.reason;
       cells[2].append(reason);
     }
+    if (
+      deps.inspectReview &&
+      (row.id === "G6" || (row.id === "G1" && row.state === "fail"))
+    ) {
+      const inspect = doc.createElement("button");
+      inspect.type = "button";
+      inspect.className = "doctor-action";
+      inspect.textContent =
+        row.id === "G6" ? "View remove-first" : "Inspect review";
+      inspect.addEventListener("click", () =>
+        deps.inspectReview?.(row.id === "G6" ? "remove-first" : undefined),
+      );
+      cells[2].append(inspect);
+    }
     const tickCell = doc.createElement("td");
     if (Object.hasOwn(TICK_KEYS, row.id) && typeof gate?.tick === "string") {
       tickCell.append(tickBox(row, gate.tick));
@@ -230,7 +248,17 @@ export function mountHandoverView(doc, els, deps) {
     els.already.textContent = "";
     els.already.title = "";
     els.go.disabled = true;
+    if (els.recovery) {
+      els.recovery.hidden = true;
+    }
     cutLine.show(null);
+  }
+
+  /** @param {string} text */
+  function updateRecovery(text) {
+    if (els.recovery) {
+      els.recovery.hidden = !text.includes("handovers.json");
+    }
   }
 
   /** @param {Record<string, any>} result the check's result */
@@ -245,6 +273,12 @@ export function mountHandoverView(doc, els, deps) {
     });
     els.already.title = handoverAt(result.handed_over) ?? "";
     cutLine.show(cutNotice(result.summary));
+    const files = result.summary?.files;
+    if (Array.isArray(files) && files.length === 0) {
+      els.result.textContent = NO_IMPORT_FILES;
+    } else if (els.result.textContent === NO_IMPORT_FILES) {
+      els.result.textContent = "";
+    }
     els.go.disabled = !canHandOver(result);
   }
 
@@ -264,7 +298,9 @@ export function mountHandoverView(doc, els, deps) {
       return;
     }
     if (reply.exit !== 0) {
-      els.result.textContent = firstLine(reply.report);
+      const line = firstLine(reply.report);
+      els.result.textContent = line;
+      updateRecovery(line);
     } else {
       showChecked(reply.result);
     }
@@ -350,7 +386,9 @@ export function mountHandoverView(doc, els, deps) {
         last = null;
         renderGates({ gates: reply.result?.failed_gates ?? [] });
         els.go.disabled = true;
-        els.result.textContent = `Not handed over: ${firstLine(reply.report)}`;
+        const line = firstLine(reply.report);
+        els.result.textContent = `Not handed over: ${line}`;
+        updateRecovery(line);
       }
       return;
     }
@@ -369,8 +407,47 @@ export function mountHandoverView(doc, els, deps) {
     await check();
   }
 
+  async function moveLogAside() {
+    const folder = deps.folder();
+    if (folder === null) {
+      return;
+    }
+    const answer = await deps.ask("confirm", {
+      title: "Move handovers.json aside?",
+      message:
+        "The unreadable handovers.json will be renamed to a backup file in the project folder so a fresh log can start.",
+      confirm: "Move Aside",
+    });
+    if (answer?.confirmed !== true) {
+      return;
+    }
+    const reply = await deps.ask("recover-project", {
+      folder,
+      op: "move-handovers-aside",
+    });
+    if (reply === null) {
+      return;
+    }
+    if (reply.exit !== 0) {
+      els.result.textContent = firstLine(reply.report);
+      return;
+    }
+    els.result.textContent = firstLine(reply.report);
+    if (els.recovery) {
+      els.recovery.hidden = true;
+    }
+    await check();
+  }
+
   els.check.addEventListener("click", check);
   els.go.addEventListener("click", handOver);
+  els.revealLog?.addEventListener("click", () => {
+    const folder = deps.folder();
+    if (folder !== null) {
+      deps.ask("reveal", { path: inFolder(folder, "handovers.json") });
+    }
+  });
+  els.moveAside?.addEventListener("click", moveLogAside);
   els.round.addEventListener("change", () => {
     clear();
     els.result.textContent = "";

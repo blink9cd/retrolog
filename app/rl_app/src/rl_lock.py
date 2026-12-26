@@ -14,6 +14,7 @@ closed, the process included; the app runs on macOS only.
 from __future__ import annotations
 
 import contextlib
+import errno
 import os
 import sys
 import time
@@ -21,6 +22,7 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import rl_errors
+import rl_files
 import survey_write
 
 #: Seconds between attempts while another holder has the lock.
@@ -32,20 +34,26 @@ _MODE = 0o600
 # An `if`, not a module-level assert: mypy checks this file once per platform
 # (win32, linux, and darwin), and an assert would hide every name below it.
 if sys.platform == "win32":  # pragma: only-on win32
+    import msvcrt
 
-    def _try_lock(descriptor: int) -> bool:  # pragma: only-on win32
-        """Refuse: the handover log's lock is POSIX `flock`, which Windows lacks."""
-        raise rl_errors.RequestError(
-            "recording a handover needs a POSIX file lock, which this system lacks"
-        )
+    def _try_lock(descriptor: int) -> bool:
+        """Lock byte 0 without waiting; False while another open handle holds it."""
+        os.lseek(descriptor, 0, os.SEEK_SET)
+        try:
+            msvcrt.locking(descriptor, msvcrt.LK_NBLCK, 1)
+        except OSError as error:
+            if error.errno == errno.EACCES:
+                return False
+            raise  # pragma: no cover - OS I/O failure on an open lock file
+        return True
 
-    _NO_FOLLOW = 0  # pragma: only-on win32
+    def _unlock(descriptor: int) -> None:
+        """Release the byte `_try_lock` locked before closing."""
+        os.lseek(descriptor, 0, os.SEEK_SET)
+        msvcrt.locking(descriptor, msvcrt.LK_UNLCK, 1)
 
 else:  # pragma: only-on posix
     import fcntl
-
-    #: Refuse a link planted as the lock file's last part.
-    _NO_FOLLOW = os.O_NOFOLLOW
 
     def _try_lock(descriptor: int) -> bool:
         """Take `flock` without waiting; False while another open file holds it."""
@@ -54,6 +62,10 @@ else:  # pragma: only-on posix
         except BlockingIOError:
             return False
         return True
+
+    def _unlock(descriptor: int) -> None:
+        """POSIX releases `flock` when `descriptor` is closed."""
+        del descriptor
 
 
 def _acquire(descriptor: int, timeout: float, busy: str) -> None:
@@ -72,16 +84,25 @@ def held(path: Path, timeout: float, busy: str) -> Iterator[None]:
     `busy` is the refusal given when another holder keeps it past `timeout`
     seconds. Closing the file releases the lock, so it is never left behind.
     """
+    if path.is_symlink():
+        raise rl_errors.RequestError(
+            f"the lock file {path.name} cannot be opened (a link is refused): "
+            "symbolic link not followed"
+        )
     try:
-        descriptor = os.open(path, os.O_RDWR | os.O_CREAT | _NO_FOLLOW, _MODE)
+        descriptor = rl_files.open_regular_fd(path, os.O_RDWR | os.O_CREAT, _MODE)
     except OSError as error:
-        # A link planted as the lock file meets O_NOFOLLOW here.
+        # A link or non-regular file planted as the lock file is refused here.
         raise rl_errors.RequestError(
             f"the lock file {path.name} cannot be opened (a link is refused): "
             f"{survey_write.describe_error(error)}"
         ) from None
+    locked = False
     try:
         _acquire(descriptor, timeout, busy)
+        locked = True
         yield
     finally:
+        if locked:
+            _unlock(descriptor)
         os.close(descriptor)

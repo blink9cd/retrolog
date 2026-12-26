@@ -49,46 +49,44 @@ test("a folder already in use is refused, naming the reason", async ({
   await expect(page.locator("#project-name")).toHaveText("No project open");
 });
 
-test("no token file shows the setup lines to copy", async ({ page }) => {
-  await openPage(page, "#settings");
-  await expect(page.locator("#token-status")).toContainText(
-    "No TMDb token file",
-  );
-  const lines = page.locator("#token-lines");
-  await expect(lines).toBeVisible();
-  await expect(lines).toContainText("mkdir -p ~/.config/retrolog");
-  await expect(lines).toContainText("umask 077");
-  await expect(page.locator("#token-copy")).toBeVisible();
-});
-
-test("a token file resolve refuses shows its reason and chmod", async ({
+test("no token configured shows native secret sheet button", async ({
   page,
 }) => {
   await openPage(page, "#settings");
+  await expect(page.locator("#token-status")).toContainText(
+    "No TMDb token configured",
+  );
+  await expect(page.locator("#token-configure")).toHaveText("Set TMDb token…");
+});
+
+test("a token file with bad permissions shows fix button", async ({ page }) => {
+  await openPage(page, "#settings");
   await setToken(page, {
-    present: true,
+    id: "tmdb-token",
+    configured: true,
     mode_ok: false,
-    reason: "the token file is readable by others (mode 644)",
   });
   await page.evaluate(() =>
     window.mockBridge.emit({ event: "menu", item: "settings" }),
   );
-  await expect(page.locator("#token-status")).toContainText("mode 644");
-  await expect(page.locator("#token-lines")).toHaveText(
-    "chmod 600 ~/.config/retrolog/tmdb.env",
+  await expect(page.locator("#token-status")).toContainText(
+    "permissions need fixing",
   );
+  await expect(page.locator("#token-configure")).toHaveText("Fix TMDb token…");
 });
 
-test("a token file in place hides the setup lines", async ({ page }) => {
+test("a configured token updates status and button label", async ({ page }) => {
   await openPage(page, "#settings");
-  await setToken(page, { present: true, mode_ok: true, reason: null });
+  await setToken(page, { id: "tmdb-token", configured: true, mode_ok: true });
   await page.evaluate(() =>
     window.mockBridge.emit({ event: "menu", item: "settings" }),
   );
   await expect(page.locator("#token-status")).toHaveText(
-    "The TMDb token file is in place.",
+    "The TMDb token is configured.",
   );
-  await expect(page.locator("#token-lines")).toBeHidden();
+  await expect(page.locator("#token-configure")).toHaveText(
+    "Update or remove TMDb token…",
+  );
 });
 
 test("lists and excludes are saved to the project", async ({ page }) => {

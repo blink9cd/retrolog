@@ -62,6 +62,8 @@ public enum NativeReply: Sendable {
   case done
   /// `{"confirmed": bool}`: whether the person pressed the confirm sheet's confirm button.
   case confirmed(Bool)
+  /// `{"id": str, "configured": bool, "mode_ok": bool}`: safe secret metadata only.
+  case secretStatus(SecretStatus)
 }
 
 /// The fixed menus' items the page hears about; the client's own follow the File items
@@ -75,6 +77,8 @@ public enum MenuItem: String, CaseIterable, Sendable {
   case close
   /// App > Settings….
   case settings
+  /// App > Preflight / Doctor….
+  case doctor
 
   /// The ids a declared item may not take: the fixed items' and Open Recent's, whose event
   /// already means something to the page.
@@ -172,6 +176,8 @@ public func shapeNativeReply(id: String, reply: NativeReply) -> String {
     case .path(let path): ["path": path ?? NSNull()]
     case .done: [:]
     case .confirmed(let confirmed): ["confirmed": confirmed]
+    case .secretStatus(let status):
+      ["id": status.id, "configured": status.configured, "mode_ok": status.modeOK]
     }
   return encodeJSON(["id": id, "ok": true, "reply": body], id: id)
 }

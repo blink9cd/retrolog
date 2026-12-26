@@ -1,0 +1,44 @@
+/* Layout rules for Wave 2B parity controls, keeping app.css under 500 lines. */
+
+.inline-blocked {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.pipeline-details {
+  margin-top: 12px;
+}
+
+.pipeline-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 8px 12px;
+  margin-top: 8px;
+}
+
+.list-editor {
+  margin: 10px 0;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+}
+
+.list-editor-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.mini-field {
+  display: grid;
+  gap: 2px;
+  font-size: 12px;
+}
+
+.doctor-action {
+  margin-left: 8px;
+}

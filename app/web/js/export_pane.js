@@ -11,10 +11,10 @@
 // The files a round writes are held, so the pane offers no command line for a
 // real round at all: `retrolog_export` always numbers a new round, whose
 // files no handover would guard. A dry run's and a test film's lines are
-// offered. At the Letterboxd round the pane also shows probe's
-// and restore's command lines (`command-line` with `run` "probe" or
-// "restore"), which the app never runs: probe is the operator's choice, since
-// Letterboxd's terms forbid automated access, and restore is the step after
+// offered. At the Letterboxd round the pane also hosts the confirmation-gated
+// probe runner, restore runner, and copyable command lines (`command-line`
+// with `run` "probe" or "restore"): probe still prompts for confirmation
+// because Letterboxd's terms forbid automated access, and restore runs after
 // the import. Once a round is handed over, Confirm against a fresh account
 // export runs a dry run on a newly chosen export and shows its report.
 //
@@ -22,6 +22,7 @@
 // service of the same project before it writes; every string a reply carries
 // reaches the DOM through textContent.
 import { BridgeError } from "./bridge.js";
+import { buildExportToolControls, mountExportTools } from "./export_tools.js";
 import { serviceName } from "./gates.js";
 import { mountHandoverView } from "./handover_view.js";
 import { kindRows, outcomeLabel, tableFor } from "./outcome.js";
@@ -46,11 +47,17 @@ export const ACCOUNT_TYPES = Object.freeze({
   goodreads: ["csv"],
 });
 
+/** Whether a service's account export may also be picked as an unpacked folder. */
+export const ACCOUNT_DIRS = Object.freeze({
+  letterboxd: true,
+  goodreads: false,
+});
+
 /**
  * @typedef {{kind: string, count: number, error?: boolean, action?: string}} Row
  * @typedef {{outcome: string, refusal: string, report: string,
  *   rows: {review: Row[], counts: Row[]},
- *   files: Array<{name: string, rows: number}>,
+ *   files: Array<{name: string, rows: number | null}>,
  *   cut: {text: string, path: string | null} | null,
  *   tomlError: import("./run_shared.js").TomlError | null,
  *   stoppedAt?: string}} Shown
@@ -113,11 +120,13 @@ export function exportStopped(error) {
 
 /**
  * The list lines under the kinds table: each file with its rows.
- * @param {{files: Array<{name: string, rows: number}>}} shown
+ * @param {{files: Array<{name: string, rows: number | null}>}} shown
  */
 export function fileLines(shown) {
-  return shown.files.map(
-    (file) => `${file.name}: ${file.rows} ${file.rows === 1 ? "row" : "rows"}`,
+  return shown.files.map((file) =>
+    file.rows === null
+      ? `${file.name}: unknown rows`
+      : `${file.name}: ${file.rows} ${file.rows === 1 ? "row" : "rows"}`,
   );
 }
 
@@ -138,18 +147,31 @@ export function mountExportPane(doc, els, deps) {
   const results = new Map();
   const cutLine = mountRevealLine(els.cut, deps);
   const tomlErrorBox = mountTomlErrorBox(els.tomlError, deps);
-  const handover = mountHandoverView(doc, els.handover, {
-    ...deps,
-    service: () => service,
-    changed: () => render(),
-  });
-
+  const toolUi = els.toolsExtra
+    ? buildExportToolControls(doc, els.toolsExtra)
+    : null;
   // Bumped by each show and reset: a reply for a service no longer shown
   // writes nothing there.
   const sameView = viewCheck(
     () => view,
     () => deps.generation(),
   );
+  const tools = toolUi
+    ? mountExportTools(doc, toolUi, {
+        ask: deps.ask,
+        folder: deps.folder,
+        service: () => service,
+        round: () => handover.round(),
+        setRunning: deps.setRunning,
+        viewCheck: sameView,
+      })
+    : null;
+  const handover = mountHandoverView(doc, els.handover, {
+    ...deps,
+    service: () => service,
+    changed: () => render(),
+    inspectReview: (kind) => tools?.inspectReview(kind),
+  });
 
   /** @param {Shown | undefined} shown */
   function renderShown(shown) {
@@ -177,6 +199,7 @@ export function mountExportPane(doc, els, deps) {
     els.test.hidden = !letterboxd;
     els.copyTest.hidden = !letterboxd;
     els.tools.hidden = !letterboxd;
+    tools?.setService(service);
     els.blocked.textContent = "";
     for (const button of [els.dry, els.round, els.test, els.freshRun]) {
       button.disabled = running;
@@ -235,8 +258,14 @@ export function mountExportPane(doc, els, deps) {
     }
     const here = shownView === view;
     const round = reply?.result?.round;
-    if (here && mode === "round" && typeof round === "string") {
-      handover.setRound(round);
+    if (here && mode === "round") {
+      if (typeof round === "string") {
+        handover.setRound(round);
+      }
+      tools?.showPreview(
+        reply?.result?.review_entries,
+        Boolean(reply?.result?.review_truncated),
+      );
     }
     // Drawn even when the view moved on: its buttons were drawn mid-run.
     render();
@@ -245,10 +274,13 @@ export function mountExportPane(doc, els, deps) {
 
   async function chooseAccount() {
     const current = sameView();
-    const chosen = await deps.ask("choose-file", {
-      extensions:
-        ACCOUNT_TYPES[/** @type {keyof typeof ACCOUNT_TYPES} */ (service)],
-    });
+    const svc = /** @type {keyof typeof ACCOUNT_TYPES} */ (service);
+    /** @type {Record<string, any>} */
+    const request = { extensions: ACCOUNT_TYPES[svc] };
+    if (ACCOUNT_DIRS[svc]) {
+      request.directories = true;
+    }
+    const chosen = await deps.ask("choose-file", request);
     const project = deps.project();
     if (typeof chosen?.path !== "string" || project === null || !current()) {
       return;
@@ -292,9 +324,18 @@ export function mountExportPane(doc, els, deps) {
 
   async function copyRestore() {
     const current = sameView();
-    const chosen = await deps.ask("choose-file", { extensions: ["zip"] });
+    const chosen = await deps.ask("choose-file", {
+      extensions: ["zip"],
+      directories: true,
+    });
     if (typeof chosen?.path === "string" && current()) {
-      await copyLine("restore", { backup: chosen.path }, els.toolsCommand);
+      /** @type {Record<string, any>} */
+      const fields = { backup: chosen.path };
+      const altCurrent = tools?.restoreCurrent();
+      if (altCurrent) {
+        fields.current = altCurrent;
+      }
+      await copyLine("restore", fields, els.toolsCommand);
     }
   }
 
@@ -315,7 +356,11 @@ export function mountExportPane(doc, els, deps) {
   els.copyDry.addEventListener("click", () => copyMode("dry-run"));
   els.copyTest.addEventListener("click", () => copyMode("test-film"));
   els.probe.addEventListener("click", () =>
-    copyLine("probe", { round: handover.round() }, els.toolsCommand),
+    copyLine(
+      "probe",
+      { round: handover.round(), ...(tools?.probeFields() ?? {}) },
+      els.toolsCommand,
+    ),
   );
   els.restore.addEventListener("click", copyRestore);
   els.freshRun.addEventListener("click", freshCheck);
@@ -346,6 +391,7 @@ export function mountExportPane(doc, els, deps) {
       els.toolsCommand.textContent = "";
       els.freshReport.textContent = "";
       handover.show();
+      tools?.reset();
       render();
     },
     reset() {
@@ -357,6 +403,7 @@ export function mountExportPane(doc, els, deps) {
       els.toolsCommand.textContent = "";
       els.freshReport.textContent = "";
       handover.reset();
+      tools?.reset();
       render();
     },
   };

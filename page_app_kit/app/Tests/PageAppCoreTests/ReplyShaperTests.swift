@@ -120,7 +120,7 @@ func aConfirmReplyCarriesTheAnswer(_ confirmed: Bool) {
 }
 
 @Test func theFixedMenuItemsAndOpenRecentAreReserved() {
-  #expect(MenuItem.reservedIDs == ["new", "open", "open-recent", "close", "settings"])
+  #expect(MenuItem.reservedIDs == ["new", "open", "open-recent", "close", "settings", "doctor"])
 }
 
 @Test(arguments: [
@@ -128,6 +128,10 @@ func aConfirmReplyCarriesTheAnswer(_ confirmed: Bool) {
   (.menu(item: MenuItem.open.rawValue), #"{"event":"menu","item":"open"}"#),
   (.menu(item: MenuItem.close.rawValue), #"{"event":"menu","item":"close"}"#),
   (.menu(item: MenuItem.settings.rawValue), #"{"event":"menu","item":"settings"}"#),
+  (
+    .menu(item: MenuItem.doctor.rawValue, target: "preflight"),
+    #"{"event":"menu","item":"doctor","target":"preflight"}"#
+  ),
   (
     .menu(item: MenuItem.settings.rawValue, target: "sources"),
     #"{"event":"menu","item":"settings","target":"sources"}"#

@@ -7,13 +7,18 @@
 import { infoNotice } from "./notice.js";
 import { mountSettingsPane } from "./settings_pane.js";
 
+/** Benign `sync-window` errors when the peer window is not open yet. */
+const BENIGN_SYNC_ERRORS =
+  /^(?:no main(?: window)?|no (?:peer )?window|window (?:is )?(?:closed|not open|unavailable)|closed|not open)$/i;
+
 /**
- * Push shared project and token state to the other window, swallowing benign
- * refusals (such as when the other window is not open yet).
+ * Push shared project and token state to the other window, swallowing only
+ * benign peer-window-absent errors and surfacing real failures via `onError`.
  * @param {(action: string, request: object) => Promise<any>} call
  * @param {{folder: string | null, project: any, inputs: Record<string, string | null>, token: any}} state
+ * @param {(text: string) => void} [onError]
  */
-export function pushWindowSync(call, state) {
+export function pushWindowSync(call, state, onError) {
   return call("sync-window", {
     state: {
       folder: state.folder,
@@ -21,7 +26,12 @@ export function pushWindowSync(call, state) {
       inputs: state.inputs,
       token: state.token,
     },
-  }).catch(() => undefined);
+  }).catch((error) => {
+    const detail = String(error?.detail ?? error?.message ?? "");
+    if (!BENIGN_SYNC_ERRORS.test(detail)) {
+      onError?.(`Could not sync window state: ${detail || "unknown error"}`);
+    }
+  });
 }
 
 /**
@@ -91,11 +101,18 @@ export function startSettingsWindow(doc, els, deps) {
 
   let tokenChecks = 0;
 
-  /** Push current Settings state back to the main window; swallow benign refusals. */
-  const syncWindow = () => pushWindowSync(deps.call, state);
+  /** Push current Settings state back to the main window; report real failures. */
+  const syncWindow = () =>
+    pushWindowSync(deps.call, state, (text) => {
+      els.problemText.textContent = text;
+      els.problem.hidden = false;
+    });
 
-  /** @param {any} project */
-  async function saveProject(project) {
+  /**
+   * @param {any} project
+   * @param {{ submittedExcludes?: string }} [options]
+   */
+  async function saveProject(project, options) {
     const folder = state.folder;
     const reply = await deps.ask("save-project", { folder, project });
     if (reply === null || folder !== state.folder) {
@@ -107,7 +124,12 @@ export function startSettingsWindow(doc, els, deps) {
     }
     state.project = reply.result.project;
     state.inputs = reply.result.inputs ?? state.inputs;
-    settingsPane.show(/** @type {string} */ (state.folder), state.project);
+    const force =
+      options?.submittedExcludes !== undefined &&
+      els.settings.excludes.value === options.submittedExcludes;
+    settingsPane.show(/** @type {string} */ (state.folder), state.project, {
+      force,
+    });
     deps.notices.show(infoNotice("Saved the project."));
     syncWindow();
   }
@@ -118,23 +140,32 @@ export function startSettingsWindow(doc, els, deps) {
     project: () => state.project,
     inputs: () => state.inputs,
     saveProject,
-    copy: deps.copy,
     onToken: (token) => {
       state.token = token;
+      syncWindow();
+    },
+    onConfigSaved: (name, inputs) => {
+      state.inputs = inputs;
+      settingsPane.render();
+      deps.notices.show(infoNotice(`Saved ${name}.toml.`));
       syncWindow();
     },
   });
 
   /** Apply state synced from the main window and re-render every section. */
   function applySync(/** @type {Record<string, any>} */ incoming) {
+    const prevFolder = state.folder;
     const nextFolder = incoming.folder ?? null;
     if (incoming.inputs !== undefined) {
       state.inputs = incoming.inputs;
-    } else if (nextFolder !== state.folder) {
+    } else if (nextFolder !== prevFolder) {
       state.inputs = {};
     }
     state.folder = nextFolder;
     state.project = incoming.project ?? null;
+    if (nextFolder !== prevFolder) {
+      settingsPane.editor.close();
+    }
     if (incoming.token !== undefined && incoming.token !== null) {
       state.token = incoming.token;
     }

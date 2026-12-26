@@ -27,8 +27,8 @@ const PARSED = { outcome: "clean", at: "2026-12-15T10:00:00Z" };
  */
 function heldAnswers(held) {
   const answers = defaultAnswers();
-  const token = answers["token-status"];
-  answers["token-status"] = () => (held.armed ? held.promise : token());
+  const token = answers["secret-status"];
+  answers["secret-status"] = () => (held.armed ? held.promise : token());
   answers["open-project"] = (request) => {
     if (request.folder === NOPE) {
       return envelope({}, 2, `${NOPE} is not a retrolog project\n`);
@@ -49,7 +49,7 @@ async function openThenRefused(page, answers, held, folder) {
   answers["choose-folder"] = () => ({ path: NOPE });
   byId(page.win, "project-open").click();
   await settle();
-  held.resolve(defaultAnswers()["token-status"]());
+  held.resolve(defaultAnswers()["secret-status"]());
   await settle();
 }
 
@@ -101,7 +101,7 @@ test("an accepted Open during an earlier one's load wins whole", async () => {
   byId(page.win, "project-open").click();
   await settle();
   held.armed = false;
-  held.resolve(defaultAnswers()["token-status"]());
+  held.resolve(defaultAnswers()["secret-status"]());
   await settle();
   assertShows(page, OTHER, "Other");
   assert.equal(byId(page.win, "notice-headline").textContent, "Opened Other.");

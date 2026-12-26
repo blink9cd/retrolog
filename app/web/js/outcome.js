@@ -60,11 +60,12 @@ export function tableFor(action, service) {
 /**
  * The review kinds that occurred, in table order with their actions, and the
  * other positive counts as tallies, by name. A count that is not a number is
- * not a count, and is left out.
+ * not a count, and is left out. `appActions` rewords a kind's action.
  * @param {ReadonlyArray<readonly [string, boolean, string]>} table
  * @param {Record<string, unknown> | undefined} kinds
+ * @param {Readonly<Record<string, string>>} [appActions]
  */
-export function kindRows(table, kinds) {
+export function kindRows(table, kinds, appActions = {}) {
   const counts = Object.entries(kinds ?? {}).filter(
     ([, count]) => typeof count === "number" && count > 0,
   );
@@ -76,7 +77,7 @@ export function kindRows(table, kinds) {
       kind,
       count: /** @type {number} */ (found.get(kind)),
       error,
-      action,
+      action: appActions[kind] ?? action,
     }));
   const tallies = counts
     .filter(([kind]) => !known.has(kind))

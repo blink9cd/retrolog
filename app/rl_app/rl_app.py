@@ -16,7 +16,6 @@ modules on `sys.path`, so the backend keeps working wherever the project is move
 from __future__ import annotations
 
 import argparse
-import stat
 import sys
 from pathlib import Path
 
@@ -27,6 +26,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent / "src"))
 import rl_tools  # noqa: E402, I001 - first: the path setup every import below needs
 
 import rl_dispatch  # noqa: E402 - after the bootstrap above
+import rl_files  # noqa: E402 - same bootstrap
 import rl_request  # noqa: E402 - same bootstrap
 import stdio_utf8  # noqa: E402 - same bootstrap
 
@@ -70,10 +70,9 @@ def read_request_file(path: Path) -> bytes:
     request, without reading the rest of a file of any size.
     """
     try:
-        if not stat.S_ISREG(path.stat().st_mode):
-            raise rl_request.RequestError(f"{path} is not a regular file")
-        with path.open("rb") as stream:
-            return stream.read(rl_request.MAX_REQUEST_BYTES + 1)
+        return rl_files.read_regular_bounded(path, rl_request.MAX_REQUEST_BYTES + 1)
+    except rl_files.NotRegularFileError:
+        raise rl_request.RequestError(f"{path} is not a regular file") from None
     except OSError as exc:
         raise rl_request.RequestError(
             f"could not read the request {path}: {exc}"

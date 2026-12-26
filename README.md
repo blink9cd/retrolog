@@ -14,7 +14,7 @@ the films or a Goodreads import file for the books.
 
 | Step | Tool | Reads | Writes |
 | --- | --- | --- | --- |
-| 0. init | `retrolog_init` | optional target folder (`--out`) | commented starter `rules.toml` and `export.toml` copied atomically outside any git work tree |
+| 0. init | `retrolog_init` | required target folder (`--out`) | commented starter `rules.toml` and `export.toml` copied atomically outside any git work tree |
 | 1. survey | `retrolog_survey` | the folder of lists | a report of which formats and rating conventions each part of the folder uses, with sample lines |
 | 2. parse | `retrolog_parse` | the folder, and a rules file you write from the survey | one CSV per medium and year, and a review list of every line it could not read cleanly |
 | 3. resolve | `retrolog_resolve` | parse's CSVs, and an optional overrides file | the same CSVs with a catalog id added to each row (TMDb for films, Open Library for books), and a review list of titles it could not settle alone |
@@ -211,14 +211,16 @@ your lists, so keep them as private as the lists. Put your TMDb token where
 You can run every tool first on invented inputs, with no lists of your own, no TMDb
 token, and nothing sent over the network. Each tool's `samples/` folder holds its inputs
 and a `README.md` saying what the output should hold: the survey, parse, resolve,
-export, and restore samples have a builder script that writes their inputs, and the
-review sample's inputs ship as files. The samples stand alone: each tool runs on its own
+export, restore, and probe samples have a builder script that writes their inputs,
+`retrolog_init` writes starter configs directly into an empty folder, and the review
+sample's inputs ship as files. The samples stand alone: each tool runs on its own
 sample inputs, not on the previous tool's sample output, so they show what each tool
 does rather than one run from start to end. Write everything into a fresh folder outside
 every git work tree, such as one from `mktemp -d`:
 
 ```bash
 TRY="$(mktemp -d "${TMPDIR:-/tmp}/retrolog.XXXXXX")"
+python -I retrolog_init/retrolog_init.py --out "$TRY/init"
 python -I retrolog_survey/samples/build_sample_tree.py --out "$TRY/survey-lists"
 python -I retrolog_survey/retrolog_survey.py --path "$TRY/survey-lists" --out "$TRY/survey" --no-convert
 python -I retrolog_parse/samples/build_parse_tree.py --out "$TRY/parse-lists"
@@ -256,12 +258,22 @@ python -I retrolog_restore/samples/build_restore_inputs.py --out "$TRY/restore"
 python -I retrolog_restore/retrolog_restore.py --backup "$TRY/restore/account/backup.zip" --current "$TRY/restore/account/export-1" --out "$TRY/restore/out"
 ```
 
-Read the survey's `$TRY/survey/report.md`, and the `review.md` in `$TRY/parsed`,
+Probe's builder writes two import files and a verdict cache answering every id, so
+`--cache-only` runs with no network access (exiting `1` because the sample includes
+missing films on purpose):
+
+```bash
+python -I retrolog_probe/samples/build_probe_inputs.py --out "$TRY/probe"
+python -I retrolog_probe/retrolog_probe.py --files "$TRY/probe/files" --cache "$TRY/probe/cache.json" --cache-only --out "$TRY/probe/report.md"
+```
+
+Read `retrolog_init`'s starter configs in `$TRY/init/`, the survey's
+`$TRY/survey/report.md`, and the `review.md` in `$TRY/parsed`,
 `$TRY/resolve/out`, and `$TRY/export/exported`, which also holds the import files,
-`letterboxd-001.csv` and `letterboxd-002.csv`, and restore's `$TRY/restore/out/restore.md`
-beside its `letterboxd-restore.csv`. Open `$TRY/review.html` in a browser to
-see the review page. Each sample's `README.md` lists what its tool prints and what the
-output shows.
+`letterboxd-001.csv` and `letterboxd-002.csv`, restore's `$TRY/restore/out/restore.md`
+beside its `letterboxd-restore.csv`, and probe's `$TRY/probe/report.md`. Open
+`$TRY/review.html` in a browser to see the review page. Each sample's `README.md` lists
+what its tool prints and what the output shows.
 
 ### 0. Initialize the starter config files
 
@@ -581,6 +593,15 @@ app's backend) that runs its whole suite:
 
 It stops at the first suite that fails, names it, and exits 1, so a script or CI step
 running it fails too; the parentheses keep that `exit` from closing your own shell.
+
+Two JavaScript suites use Node.js:
+
+- In `retrolog_review/`, run `npm ci --ignore-scripts`, then `npm test` (unit suite) and
+  `npm run check` (format and lint checks).
+- In `app/web/`, run `npm ci --ignore-scripts`, then `npm test` (unit suite with 100%
+  coverage); `npm run e2e` runs the Playwright WebKit specs against `loopback_site` (set
+  `GATE_PYTHON` to a Python 3.12 or later interpreter, default `python3`), and
+  `npm run stage -- --out <folder>` stages the page for manual inspection.
 
 `retrolog_resolve`'s live tests send real requests to TMDb and Open Library, and the
 TMDb one also needs `RETROLOG_TMDB_TOKEN` set; `retrolog_probe`'s live test sends two to

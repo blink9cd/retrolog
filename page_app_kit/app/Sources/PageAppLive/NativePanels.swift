@@ -8,6 +8,20 @@ import AppKit
 import PageAppCore
 import UniformTypeIdentifiers
 
+/// Outcome of the native secure secret entry sheet.
+public enum SecretSheetResult: Equatable, Sendable {
+  /// User entered a value and clicked Save or Replace Symlink.
+  case save(String)
+  /// User clicked Fix Permissions to tighten an existing regular file to the declared mode.
+  case fixPermissions
+  /// User clicked Remove Symlink to unlink a symbolic link at the target leaf.
+  case removeSymlink
+  /// User clicked Remove to delete an existing secret.
+  case remove
+  /// User canceled without changes.
+  case cancel
+}
+
 /// The panels the native actions show. Each answers once, on the main actor, with the chosen
 /// path or nil when the panel was dismissed.
 @MainActor
@@ -17,6 +31,10 @@ public protocol NativePanels: AnyObject {
   /// Ask for a file with one of `extensions` (any file when empty), anchored to `role`'s window.
   func chooseFile(
     extensions: [String], from role: WindowRole, done: @escaping @MainActor (String?) -> Void)
+  /// Ask for a file matching `extensions` (or a folder when `directories` is true).
+  func chooseFile(
+    extensions: [String], directories: Bool, from role: WindowRole,
+    done: @escaping @MainActor (String?) -> Void)
   /// Ask where to save a file, offering `suggestedName`, anchored to `role`'s window.
   func chooseDestination(
     suggestedName: String, from role: WindowRole, done: @escaping @MainActor (String?) -> Void)
@@ -28,6 +46,33 @@ public protocol NativePanels: AnyObject {
     _ request: ConfirmRequest, from role: WindowRole, done: @escaping @MainActor (Bool) -> Void)
   /// Open `url` with its default application; returns whether launch succeeded.
   func openFile(at url: URL) -> Bool
+  /// Ask the person to enter, update, or remove a declared secret on `role`'s window.
+  func enterSecret(
+    _ spec: SecretSpec, configured: Bool, from role: WindowRole,
+    done: @escaping @MainActor (SecretSheetResult) -> Void)
+  /// Ask the person to manage a declared secret, including permission and leaf-symlink recovery.
+  func enterSecret(
+    _ spec: SecretSpec, configured: Bool, modeOK: Bool, symlinked: Bool, from role: WindowRole,
+    done: @escaping @MainActor (SecretSheetResult) -> Void)
+}
+
+extension NativePanels {
+  /// Default forwarding for existing conformers that only implement file-only selection;
+  /// `directories` is dropped because the narrower method cannot allow folder picking.
+  public func chooseFile(
+    extensions: [String], directories: Bool, from role: WindowRole,
+    done: @escaping @MainActor (String?) -> Void
+  ) {
+    chooseFile(extensions: extensions, from: role, done: done)
+  }
+
+  /// Default forwarding for existing conformers that only implement basic secret entry.
+  public func enterSecret(
+    _ spec: SecretSpec, configured: Bool, modeOK: Bool, symlinked: Bool, from role: WindowRole,
+    done: @escaping @MainActor (SecretSheetResult) -> Void
+  ) {
+    enterSecret(spec, configured: configured, from: role, done: done)
+  }
 }
 
 /// The real panels, each a sheet on the requesting window when it is open, else a free panel.
@@ -64,12 +109,21 @@ public final class AppKitPanels: NativePanels {
     extensions: [String], from role: WindowRole = .main,
     done: @escaping @MainActor (String?) -> Void
   ) {
+    chooseFile(extensions: extensions, directories: false, from: role, done: done)
+  }
+
+  public func chooseFile(
+    extensions: [String], directories: Bool, from role: WindowRole = .main,
+    done: @escaping @MainActor (String?) -> Void
+  ) {
     let panel = NSOpenPanel()
-    panel.canChooseDirectories = false
+    panel.canChooseDirectories = directories
     panel.canChooseFiles = true
     panel.allowsMultipleSelection = false
     // An extension the system has no type for is skipped rather than failing the panel.
-    let types = extensions.compactMap { UTType(filenameExtension: $0) }
+    var types = extensions.compactMap { UTType(filenameExtension: $0) }
+    // On macOS, setting allowedContentTypes without .folder disables selecting directories.
+    if directories, !types.isEmpty { types.append(.folder) }
     if !types.isEmpty { panel.allowedContentTypes = types }
     present(panel, for: role) { done($0 ? panel.url?.path : nil) }
   }
@@ -90,6 +144,96 @@ public final class AppKitPanels: NativePanels {
 
   public func openFile(at url: URL) -> Bool {
     NSWorkspace.shared.open(url)
+  }
+
+  /// A native secure sheet (`NSSecureTextField`) for entering, updating, tightening, or
+  /// removing a declared secret. The typed value stays in Swift and is cleared from the field
+  /// as soon as the sheet completes; it never enters JavaScript or HTML.
+  public func enterSecret(
+    _ spec: SecretSpec, configured: Bool, from role: WindowRole = .main,
+    done: @escaping @MainActor (SecretSheetResult) -> Void
+  ) {
+    enterSecret(
+      spec, configured: configured, modeOK: true, symlinked: false, from: role, done: done)
+  }
+
+  public func enterSecret(
+    _ spec: SecretSpec, configured: Bool, modeOK: Bool, symlinked: Bool,
+    from role: WindowRole = .main, done: @escaping @MainActor (SecretSheetResult) -> Void
+  ) {
+    let alert = NSAlert()
+    let modeText = String(format: "%04o", spec.mode)
+    let needsRecovery = symlinked || (configured && !modeOK)
+    alert.alertStyle = needsRecovery ? .warning : .informational
+    alert.messageText = spec.label
+    if symlinked {
+      alert.informativeText =
+        "A symbolic link exists at \(spec.target). Remove it or save a new value to replace it "
+        + "atomically (mode \(modeText))."
+    } else if configured && !modeOK {
+      alert.informativeText =
+        "The file at \(spec.target) has loose permissions. Fix permissions to mode \(modeText) or save a new value."
+    } else {
+      let defaultHelp = "Stored at \(spec.target) (mode \(modeText))."
+      alert.informativeText = spec.help.isEmpty ? defaultHelp : spec.help
+    }
+    let field = NSSecureTextField(frame: NSRect(x: 0, y: 0, width: 320, height: 24))
+    field.placeholderString =
+      symlinked
+      ? "Paste new value to replace link…"
+      : (configured ? "Paste new value to replace…" : "Paste or type secret…")
+    alert.accessoryView = field
+    let buttons = Self.secretButtons(
+      configured: configured, modeOK: modeOK, symlinked: symlinked, modeText: modeText)
+    var cancelButton: NSButton?
+    for (title, key, result) in buttons {
+      let button = alert.addButton(withTitle: title)
+      button.keyEquivalent = key
+      if symlinked, result == .cancel {
+        cancelButton = button
+      }
+    }
+    let keys = cancelButton.map { CancelKeys(sheet: alert.window, cancel: $0) }
+    let finish = { (response: NSApplication.ModalResponse) in
+      keys?.remove()
+      let entered = field.stringValue
+      field.stringValue = ""
+      let index = response.rawValue - NSApplication.ModalResponse.alertFirstButtonReturn.rawValue
+      let chosen = buttons.indices.contains(index) ? buttons[index].2 : .cancel
+      done(chosen == .save("") ? .save(entered) : chosen)
+    }
+    if let window = windowFor(role) {
+      alert.window.initialFirstResponder = field
+      alert.beginSheetModal(for: window, completionHandler: finish)
+      alertShown?(alert)
+    } else {
+      alert.window.initialFirstResponder = field
+      finish(alert.runModal())
+    }
+  }
+
+  /// Ordered `(title, keyEquivalent, result)` buttons for the secret sheet.
+  private static func secretButtons(
+    configured: Bool, modeOK: Bool, symlinked: Bool, modeText: String
+  ) -> [(String, String, SecretSheetResult)] {
+    if symlinked {
+      return [
+        ("Cancel", "\r", .cancel),
+        ("Remove Symlink", "", .removeSymlink),
+        ("Replace Symlink", "", .save("")),
+      ]
+    }
+    var buttons: [(String, String, SecretSheetResult)] = [
+      ("Save", "\r", .save("")),
+      ("Cancel", "\u{1b}", .cancel),
+    ]
+    if configured && !modeOK {
+      buttons.append(("Fix Permissions (\(modeText))", "", .fixPermissions))
+    }
+    if configured {
+      buttons.append(("Remove", "", .remove))
+    }
+    return buttons
   }
 
   /// A warning sheet whose Cancel is the default button: Return, keypad Enter, and Escape

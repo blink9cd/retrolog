@@ -7,8 +7,8 @@
 // for the stylesheet. A run Stop or its time limit ended this session reads
 // "Stopped" in the outcome's place, with no counts, and its dot is amber, not
 // red: a stop is the operator's choice, not a failure. A
-// Review row shows how many entries its medium's latest resolve
-// left undecided. Every string reaches the DOM through textContent.
+// Review row shows how many entries its medium's latest resolve this session
+// left undecided, with a dot for that count alone, never a run's outcome. Every string reaches the DOM through textContent.
 import { outcomeLabel } from "./outcome.js";
 import { STOPPED_SUMMARY } from "./run_shared.js";
 import { STAGES } from "./stages.js";
@@ -25,6 +25,18 @@ const REVIEW_ROWS = Object.freeze({
  */
 export function undecidedText(count) {
   return count === null ? "" : `${count} undecided`;
+}
+
+/**
+ * A Review row's dot: "none" (gray) when no resolve said, "undecided" (amber)
+ * while any entry is, else "decided" (green).
+ * @param {number | null} count
+ */
+export function reviewDotState(count) {
+  if (count === null) {
+    return "none";
+  }
+  return count > 0 ? "undecided" : "decided";
 }
 
 /** The outcomes of a run that finished its work. */
@@ -99,8 +111,10 @@ export function renderSidebar(nav, state) {
     );
   }
   for (const [medium, stage] of Object.entries(REVIEW_ROWS)) {
-    find(`#nav-review-${medium} .stage-counts`).textContent = undecidedText(
-      state.undecided(stage),
-    );
+    const count = state.undecided(stage);
+    find(`#nav-review-${medium} .stage-counts`).textContent =
+      undecidedText(count);
+    find(`#nav-review-${medium} .state-dot`).dataset.state =
+      reviewDotState(count);
   }
 }

@@ -37,10 +37,11 @@ _MIN_GROUPED_TESTS_BY_FILE: dict[str, int] = {
     "test_rl_dispatch.py": 17,
     "test_rl_cli.py": 7,
     "test_rl_runs.py": 32,
+    "test_rl_runs_parity.py": 3,
     "test_rl_runs_export.py": 18,
     "test_rl_results.py": 14,
     "test_rl_review.py": 16,
-    "test_rl_bounds.py": 16,
+    "test_rl_bounds.py": 17,
     "test_rl_worst_case.py": 9,
     "test_rl_handover.py": 42,
     "test_rl_handover_record.py": 22,
@@ -49,7 +50,14 @@ _MIN_GROUPED_TESTS_BY_FILE: dict[str, int] = {
     "test_rl_rounds.py": 10,
     "test_rl_shared.py": 6,
     "test_rl_review_page.py": 6,
+    "test_rl_review_merge.py": 2,
     "test_rl_reply_shapes.py": 5,
+    "test_rl_config.py": 15,
+    "test_rl_doctor.py": 8,
+    "test_rl_wave2_regressions.py": 13,
+    "test_rl_export_review.py": 6,
+    "test_rl_tools_run.py": 11,
+    "test_rl_recovery.py": 5,
 }
 
 
@@ -129,27 +137,29 @@ class TestMain(MainCase):
 
     def test_an_unparsable_request_is_exit_two(self) -> None:
         request = self._request(b"{")
-        code, out, err = self._main("--action", "token-status", "--request", request)
+        code, out, err = self._main(
+            "--action", "probe-interpreter", "--request", request
+        )
         self.assertEqual((code, out), (2, ""))
         self.assertEqual(len(err.splitlines()), 1)
         self.assertIn("JSON", err)
 
     def test_a_missing_request_file_is_exit_two(self) -> None:
         missing = str(self.root / "missing.json")
-        code, _, err = self._main("--action", "token-status", "--request", missing)
+        code, _, err = self._main("--action", "probe-interpreter", "--request", missing)
         self.assertEqual(code, 2)
         self.assertIn("could not read", err)
 
     def test_a_request_file_that_is_a_folder_is_exit_two(self) -> None:
         code, _, err = self._main(
-            "--action", "token-status", "--request", str(self.root)
+            "--action", "probe-interpreter", "--request", str(self.root)
         )
         self.assertEqual(code, 2)
         self.assertIn("not a regular file", err)
 
     def test_an_oversize_request_file_is_exit_two(self) -> None:
         request = self._request(b" " * (rl_request.MAX_REQUEST_BYTES + 1))
-        code, _, err = self._main("--action", "token-status", "--request", request)
+        code, _, err = self._main("--action", "probe-interpreter", "--request", request)
         self.assertEqual(code, 2)
         self.assertIn("bytes", err)
 

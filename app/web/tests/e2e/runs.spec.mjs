@@ -17,7 +17,17 @@ test("a parse run lists its review kinds with their actions", async ({
     hasText: "no-medium",
   });
   await expect(noMedium.locator("td").nth(1)).toHaveText("1");
-  await expect(noMedium.locator("td").nth(2)).not.toHaveText("");
+  await expect(noMedium.locator("td").nth(2)).toContainText(
+    "add it to Excludes in Settings",
+  );
+  const file = page.locator("#run-exclude-list li");
+  await expect(file).toHaveCount(1);
+  await file.getByRole("button", { name: /^Exclude this file/ }).click();
+  await expect(file.getByRole("button")).toHaveText("Excluded");
+  await page.locator("#run-exclude-settings").click();
+  await expect
+    .poll(async () => (await calls(page, "open-settings")).at(-1)?.request)
+    .toEqual({ target: "excludes" });
   await expect(page.locator("#run-report")).toContainText("rows: 18");
   await expect(page.locator("#nav-parse .stage-state")).toHaveText(
     "Written, with review items",
@@ -77,6 +87,10 @@ test("a film resolve is disabled without a token and runs once ready", async ({
   await expect(page.locator("#run-blocked")).toContainText(
     "Set up the TMDb token in Settings",
   );
+  await expect(page.locator("#nav-review-book .state-dot")).toHaveAttribute(
+    "data-state",
+    "none",
+  );
   // Books never needed the token.
   await page.locator("#nav-resolve-book").click();
   await expect(page.locator("#run-start")).toBeEnabled();
@@ -84,13 +98,17 @@ test("a film resolve is disabled without a token and runs once ready", async ({
   await expect(page.locator("#run-outcome")).toHaveText(
     "Written, with review items",
   );
+  await expect(page.locator("#nav-review-book .state-dot")).toHaveAttribute(
+    "data-state",
+    "undecided",
+  );
   // Once the token is ready and synced from Settings, Resolve films runs.
-  await setToken(page, { present: true, mode_ok: true, reason: null });
+  await setToken(page, { configured: true, mode_ok: true, reason: null });
   await page.evaluate(() =>
     window.mockBridge.syncWindow({
       folder: "/mock/Sample Project",
       project: null,
-      token: { present: true, mode_ok: true, reason: null },
+      token: { configured: true, mode_ok: true, reason: null },
     }),
   );
   await page.locator("#nav-resolve-film").click();

@@ -55,7 +55,6 @@ _CORE = (
     "open-project",
     "save-project",
     "validate-toml",
-    "token-status",
     "probe-interpreter",
     "command-line",
 )
@@ -133,7 +132,9 @@ class TestTable(unittest.TestCase):
         with mock.patch.object(
             rl_project, "open_project", side_effect=OSError(5, "io", "/secret/path")
         ):
-            reply = fx.envelope_of("open-project", {"folder": "/a"})
+            reply = fx.envelope_of(
+                "open-project", {"folder": str(Path("/a").absolute())}
+            )
         self.assertEqual((reply["exit"], reply["report"]), (2, "OSError: io\n"))
 
 
@@ -326,7 +327,9 @@ def test_fuzz_answer(action: str, body: dict[str, object]) -> None:
         shutil.copytree(fx.SAMPLE_PROJECT, root / "project")
         (root / "home").mkdir()
         payload = json.dumps(_placed(body, root)).encode("utf-8")
-        with mock.patch.dict(os.environ, {"HOME": str(root / "home")}):
+        with mock.patch.dict(
+            os.environ, {"HOME": str(root / "home"), "USERPROFILE": str(root / "home")}
+        ):
             _answered(action, payload)
     finally:
         shutil.rmtree(root)

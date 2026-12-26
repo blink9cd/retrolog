@@ -172,7 +172,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
   ) -> MenuBuilder {
     MenuBuilder(
       appName: settings.displayName, items: settings.menuItems,
-      settingsMenu: settings.settingsMenu,
+      settingsMenu: settings.settingsMenu, doctorAction: settings.doctorAction,
       onMenu: { [weak settingsPage] item in
         let ownsClose = Self.settingsOwnsClose(
           settingsWindow: settingsPage?.window, keyWindow: NSApp.keyWindow)
@@ -185,7 +185,8 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         case .closeSettings:
           settingsPage?.window.performClose(nil)
         case .postToMain:
-          handler.postMenu(item)
+          let menuTarget = item == MenuItem.doctor.rawValue ? settings.doctorAction : nil
+          handler.postMenu(item, target: menuTarget)
         }
       },
       onRecent: { handler.chooseRecent($0) },

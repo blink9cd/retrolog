@@ -442,3 +442,51 @@ td {
 #handover-gates td .hint {
   margin: 2px 0 0;
 }
+
+.doctor-panel,
+.config-editor,
+.exclude-box {
+  margin: 12px var(--gap);
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--panel);
+}
+
+.config-editor,
+.exclude-box {
+  margin: 12px 0;
+}
+
+.doctor-header,
+.exclude-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.doctor-list,
+.exclude-list {
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 6px;
+}
+
+.doctor-badge {
+  margin-right: 6px;
+  font-weight: 600;
+}
+
+.config-field {
+  display: grid;
+  gap: 4px;
+  margin-bottom: 8px;
+}
+
+#run-exclude-settings {
+  margin-top: 8px;
+}

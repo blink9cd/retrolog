@@ -13,8 +13,10 @@ public struct AppSettings: Decodable, Sendable {
   /// The name the Dock and the window title show.
   public let displayName: String
   /// The interpreter the install checked against the client's floor, substituted for
-  /// `{python}` in every command.
-  public let python: String
+  /// `{python}` in every command; nil in portable Homebrew bundles.
+  public let python: String?
+  /// Portable Homebrew runtime metadata; nil in local developer installs.
+  public let homebrew: HomebrewSpec?
   /// The backend actions the page may run, by name.
   public let actions: [String: ActionSpec]
   /// The client's own File menu items, shown after Close in this order; none when the key
@@ -25,6 +27,10 @@ public struct AppSettings: Decodable, Sendable {
   /// Lowercase extensions (e.g. `.toml`) that the `open-file` native action may open; empty
   /// when absent.
   public let openFileExtensions: [String]
+  /// Declared secrets collected via the native secure sheet; empty when absent.
+  public let secrets: [SecretSpec]
+  /// Optional declared action exposed as `Preflight / Doctor…` in the app menu.
+  public let doctorAction: String?
 
   /// The most items a client may add to the File menu.
   static let maxMenuItems = 8
@@ -45,10 +51,13 @@ public struct AppSettings: Decodable, Sendable {
     case name
     case displayName = "display_name"
     case python
+    case homebrew
     case actions
     case menuItems = "menu_items"
     case settingsMenu = "settings_menu"
     case openFileExtensions = "open_file_extensions"
+    case secrets
+    case doctorAction = "doctor_action"
   }
 
   /// Decode the settings, refusing an action that takes a native action's name: those are
@@ -57,7 +66,22 @@ public struct AppSettings: Decodable, Sendable {
     let container = try decoder.container(keyedBy: CodingKeys.self)
     name = try container.decode(String.self, forKey: .name)
     displayName = try container.decode(String.self, forKey: .displayName)
-    python = try container.decode(String.self, forKey: .python)
+    python = try container.decodeIfPresent(String.self, forKey: .python)
+    homebrew = try container.decodeIfPresent(HomebrewSpec.self, forKey: .homebrew)
+    if python != nil, homebrew != nil {
+      throw DecodingError.dataCorruptedError(
+        forKey: .homebrew, in: container,
+        debugDescription: "settings cannot specify both python and homebrew")
+    }
+    if python == nil, homebrew == nil {
+      throw DecodingError.dataCorruptedError(
+        forKey: .python, in: container,
+        debugDescription: "settings must specify either python or homebrew")
+    }
+    if let python, python.isEmpty {
+      throw DecodingError.dataCorruptedError(
+        forKey: .python, in: container, debugDescription: "python must not be empty")
+    }
     actions = try container.decode([String: ActionSpec].self, forKey: .actions)
     if let reserved = actions.keys.sorted().first(where: { NativeAction(rawValue: $0) != nil }) {
       throw DecodingError.dataCorruptedError(
@@ -75,6 +99,17 @@ public struct AppSettings: Decodable, Sendable {
     if let problem = Self.openFileExtensionsProblem(openFileExtensions) {
       throw DecodingError.dataCorruptedError(
         forKey: .openFileExtensions, in: container, debugDescription: problem)
+    }
+    secrets = try container.decodeIfPresent([SecretSpec].self, forKey: .secrets) ?? []
+    if let problem = SecretSpec.secretsProblem(secrets) {
+      throw DecodingError.dataCorruptedError(
+        forKey: .secrets, in: container, debugDescription: problem)
+    }
+    doctorAction = try container.decodeIfPresent(String.self, forKey: .doctorAction)
+    if let doctorAction, actions[doctorAction] == nil {
+      throw DecodingError.dataCorruptedError(
+        forKey: .doctorAction, in: container,
+        debugDescription: "doctor_action \(doctorAction) does not name a declared action")
     }
   }
 
@@ -132,7 +167,7 @@ public struct MenuItemSpec: Decodable, Equatable, Sendable {
   /// holds the same list as `FIXED_MENU_ITEMS`, and a drift test reads this one to hold them
   /// equal.
   public static let fixedItems: [String] = [
-    "close", "new", "open", "open-recent", "settings",
+    "close", "doctor", "new", "open", "open-recent", "settings",
   ]
 
   /// The Command-key letters the fixed menus already use (MenuBuilder's app, File, Edit, and

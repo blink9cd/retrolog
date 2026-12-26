@@ -27,6 +27,7 @@ and touches the file system only to resolve the root and each extra source.
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import unicodedata
@@ -50,6 +51,7 @@ __all__ = [
     "MenuItem",
     "check_bundle_paths",
     "check_keys",
+    "decode_json",
     "is_within",
     "json_object",
     "nonempty_string",
@@ -67,7 +69,7 @@ MAX_MENU_ITEMS: Final = 8
 MAX_MENU_TITLE: Final = 40
 #: The fixed menus' own items, whose ids a manifest item may not take. The Swift app holds
 #: the same list as ``MenuItemSpec.fixedItems``, and ``test_pak_native_drift`` holds them equal.
-FIXED_MENU_ITEMS: Final = ("close", "new", "open", "open-recent", "settings")
+FIXED_MENU_ITEMS: Final = ("close", "doctor", "new", "open", "open-recent", "settings")
 #: The Command-key letters the app's fixed menus already use (its app, File, Edit and
 #: Window menus), which a manifest item may not take. The Swift app holds the same list as
 #: ``MenuItemSpec.fixedKeys``, and ``test_pak_native_drift`` holds the two equal.
@@ -134,6 +136,33 @@ class MenuItem:
     title: str
     #: One lowercase letter not in ``FIXED_MENU_KEYS``, pressed with Command; empty for none.
     key: str
+
+
+def decode_json(raw: bytes) -> object:
+    """*raw* as one JSON value: strict UTF-8, no NaN or Infinity, no key twice."""
+    try:
+        return json.loads(
+            raw.decode("utf-8"),
+            object_pairs_hook=_unique_keys,
+            parse_constant=_refuse_constant,
+        )
+    except (UnicodeDecodeError, json.JSONDecodeError) as error:
+        raise ManifestError(f"the manifest is not JSON: {error}") from None
+
+
+def _unique_keys(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    """A JSON object's pairs as a dict; ManifestError for a key given twice."""
+    found: dict[str, object] = {}
+    for key, value in pairs:
+        if key in found:
+            raise ManifestError(f"the manifest gives the key {key!r} twice")
+        found[key] = value
+    return found
+
+
+def _refuse_constant(constant: str) -> object:
+    """The JSON decoder's hook for NaN and Infinity, which are not JSON."""
+    raise ManifestError(f"the manifest is not JSON: {constant} is not a number")
 
 
 def json_object(value: object, where: str) -> dict[str, object]:

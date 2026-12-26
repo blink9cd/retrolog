@@ -162,3 +162,49 @@ func deliverBeforePageFinishesLoadingBuffersAndFlushesInOrder() async throws {
   #expect(parsed?[1]["item"] as? String == "settings")
   #expect(parsed?[1]["target"] as? String == "sources")
 }
+
+/// A page like the one above whose script sets `pageApp` up only `milliseconds` after it
+/// runs, as a module script may on a busy Mac: the page has finished loading by then.
+@MainActor
+private func lateReadyPage(_ scratch: borrowing LiveScratch, after milliseconds: Int) throws
+  -> PageWindow
+{
+  let web = scratch.folder.appendingPathComponent("web", isDirectory: true)
+  try FileManager.default.createDirectory(at: web, withIntermediateDirectories: true)
+  try Data(pageText.utf8).write(to: web.appendingPathComponent("index.html"))
+  let late = "setTimeout(() => {\n\(pageScript)\n}, \(milliseconds));"
+  try Data(late.utf8).write(to: web.appendingPathComponent("page.js"))
+  return PageWindow(title: "Example Page", webRoot: web) { _ in }
+}
+
+/// The page's record once it holds `count` messages, as one JSON text.
+private func gotScript(_ count: Int) -> String {
+  "pageApp.got.length === \(count) ? JSON.stringify(pageApp.got.map((m) => m.step)) : null"
+}
+
+@MainActor
+@Test(.timeLimit(.minutes(1)))
+func aDeliveryWaitsForAPageThatIsReadyOnlyAfterItLoaded() async throws {
+  let scratch = try LiveScratch()
+  let page = try lateReadyPage(scratch, after: 700)
+  defer { page.window.close() }
+  page.load()
+  page.deliver(#"{"step":1}"#)
+  page.deliver(#"{"step":2}"#)
+  #expect(await pageValue(page, gotScript(2), within: 20) == "[1,2]")
+}
+
+@MainActor
+@Test(.timeLimit(.minutes(1)))
+func aDeliveryAfterTheWaitEndedAsksThePageAgain() async throws {
+  let scratch = try LiveScratch()
+  let page = try lateReadyPage(scratch, after: 1500)
+  defer { page.window.close() }
+  page.readyLimitSeconds = 0.1
+  page.load()
+  page.deliver(#"{"step":1}"#)
+  // The page is up, and the wait for it ended long before.
+  #expect(await pageValue(page, "String(pageApp.got.length)", within: 20) == "0")
+  page.deliver(#"{"step":2}"#)
+  #expect(await pageValue(page, gotScript(2), within: 20) == "[1,2]")
+}

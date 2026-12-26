@@ -35,7 +35,7 @@ test("open project checks the token, shows Survey, and joins Open Recent", async
   assert.deepEqual(actions(posted), [
     "choose-folder",
     "open-project",
-    "token-status",
+    "secret-status",
     "sync-window",
     "open-recent",
   ]);
@@ -183,13 +183,13 @@ test("the menu: new, open, close, Open Recent, and a missing folder", async () =
 
 test("an open overtaken by Close does not show its project", async () => {
   const held = deferred();
-  const answers = defaultAnswers({ "token-status": () => held.promise });
+  const answers = defaultAnswers({ "secret-status": () => held.promise });
   const { win } = started(answers);
   byId(win, "project-open").click();
   await settle();
   win.pageApp.receive({ event: "menu", item: "close" });
   await settle();
-  held.resolve(envelope({ present: true, mode_ok: true, reason: null }));
+  held.resolve({ id: "tmdb-token", configured: true, mode_ok: true });
   await settle();
   assert.ok(byId(win, "workspace").hasAttribute("inert"));
   assert.equal(byId(win, "workspace").hidden, true);
@@ -343,7 +343,7 @@ test("an open overtaken by Close writes nothing, even after its reply", async ()
   assert.equal(byId(win, "project-name").textContent, "No project open");
   assert.equal(app.state.folder, null);
   assert.equal(byId(win, "project-folder").textContent, "");
-  assert.ok(!actions(posted).includes("token-status"));
+  assert.ok(!actions(posted).includes("secret-status"));
 });
 
 test("a refused Open stops the run but keeps the open project", async () => {
@@ -422,13 +422,13 @@ test("a new project does not inherit the last project's hashes", async () => {
 
 test("a token status answered after its project closed is not shown", async () => {
   const held = deferred();
-  const answers = defaultAnswers({ "token-status": () => held.promise });
+  const answers = defaultAnswers({ "secret-status": () => held.promise });
   const { win } = started(answers);
   byId(win, "project-open").click();
   await settle();
   win.pageApp.receive({ event: "menu", item: "close" });
   await settle();
-  held.resolve(envelope({ present: false, mode_ok: false, reason: null }));
+  held.resolve({ id: "tmdb-token", configured: false, mode_ok: false });
   await settle();
   assert.equal(byId(win, "token-status").textContent, "");
 });
@@ -436,8 +436,11 @@ test("a token status answered after its project closed is not shown", async () =
 test("a token status for a film refusal answered after Close is not shown", async () => {
   const held = deferred();
   const answers = defaultAnswers({
-    "token-status": () =>
-      envelope({ present: true, mode_ok: true, reason: null }),
+    "secret-status": () => ({
+      id: "tmdb-token",
+      configured: true,
+      mode_ok: true,
+    }),
     "run-resolve": () =>
       envelope(
         { exit: 2, outcome: "refused" },
@@ -446,15 +449,14 @@ test("a token status for a film refusal answered after Close is not shown", asyn
       ),
   });
   const { win } = await opened(answers);
-  answers["token-status"] = () => held.promise;
+  answers["secret-status"] = () => held.promise;
   byId(win, "nav-resolve-film").click();
   byId(win, "run-start").click();
   await settle();
   win.pageApp.receive({ event: "menu", item: "close" });
   await settle();
-  held.resolve(envelope({ present: false, mode_ok: false, reason: null }));
+  held.resolve({ id: "tmdb-token", configured: false, mode_ok: false });
   await settle();
   assert.equal(byId(win, "token-status").textContent, "");
-  assert.equal(byId(win, "token-setup").hidden, true);
   assert.equal(byId(win, "run-token").hidden, true);
 });

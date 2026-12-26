@@ -7,6 +7,7 @@ fixtures import puts every module on `sys.path`, so the file also runs alone.
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import re
@@ -397,7 +398,9 @@ class TestRunResolve(rf.RunCase):
             )
         run_tool.assert_not_called()
         self.assertEqual((reply["exit"], reply["result"]["outcome"]), (2, "refused"))
-        self.assertIn("umask 077", reply["report"])
+        self.assertIn("Settings -> TMDb token", reply["report"])
+        self.assertNotIn("umask", reply["report"])
+        self.assertNotIn("chmod", reply["report"])
         self.assertNotIn(str(self.home), reply["report"])
         self.assertEqual(self.stages(folder), {})
 
@@ -405,14 +408,26 @@ class TestRunResolve(rf.RunCase):
         folder = self.project()
         self.resolve_inputs(folder)
         self.write_token(mode=0o644)
-        with mock.patch.object(rl_runs, "run_tool") as run_tool:
+        token_patch = (
+            mock.patch.object(
+                rl_runs.rl_token,
+                "token_status",
+                return_value=rl_runs.rl_token.TokenStatus(
+                    True, False, "is mode 644 (must be 600 or stricter)"
+                ),
+            )
+            if sys.platform == "win32"
+            else contextlib.nullcontext()
+        )
+        with mock.patch.object(rl_runs, "run_tool") as run_tool, token_patch:
             reply = self.answer(
                 "run-resolve", {"folder": str(folder), "medium": "film"}
             )
         run_tool.assert_not_called()
         self.assertEqual(reply["exit"], 2)
         self.assertIn("644", reply["report"])
-        self.assertIn("chmod 600", reply["report"])
+        self.assertIn("Fix TMDb token", reply["report"])
+        self.assertNotIn("chmod", reply["report"])
 
     def test_a_medium_that_is_not_one_is_refused(self) -> None:
         folder = self.project()

@@ -8,13 +8,13 @@ import { findElements } from "../js/elements.js";
 import {
   NOT_CREATED_YET,
   OVERRIDES_NOT_CREATED_YET,
+  TMDB_SECRET_ID,
   mountSettingsPane,
   parseExcludes,
   runBlockReason,
   settingsNotice,
   tokenText,
 } from "../js/settings_pane.js";
-import { CHMOD_LINE, SETUP_LINES } from "../js/token_setup.js";
 import {
   FOLDER,
   INPUTS,
@@ -28,14 +28,9 @@ import {
   startedSettings,
 } from "./dom_helpers.mjs";
 
-const READY_TOKEN = { present: true, mode_ok: true, reason: null };
-const MISSING_TOKEN = { present: false, mode_ok: false, reason: null };
-const BAD_MODE_TOKEN = { present: true, mode_ok: false, reason: "mode 644" };
-const UNREADABLE_TOKEN = {
-  present: false,
-  mode_ok: false,
-  reason: "PermissionError",
-};
+const READY_TOKEN = { configured: true, mode_ok: true };
+const MISSING_TOKEN = { configured: false, mode_ok: false };
+const BAD_MODE_TOKEN = { configured: true, mode_ok: false };
 
 /** Start a Settings window and sync the sample project into it. */
 async function syncedSettings(answers = defaultAnswers(), options = {}) {
@@ -53,20 +48,17 @@ async function syncedSettings(answers = defaultAnswers(), options = {}) {
   return page;
 }
 
-test("tokenText: in place, refused, uncheckable, and missing", () => {
+test("tokenText: configured, bad permissions, and missing", () => {
   assert.deepEqual(tokenText(READY_TOKEN), {
-    status: "The TMDb token file is in place.",
-    lines: [],
+    status: "The TMDb token is configured.",
+    buttonLabel: "Update or remove TMDb token…",
   });
   const refused = tokenText(BAD_MODE_TOKEN);
-  assert.match(refused.status, /resolve refuses it: mode 644$/);
-  assert.deepEqual(refused.lines, [CHMOD_LINE]);
-  const unchecked = tokenText(UNREADABLE_TOKEN);
-  assert.match(unchecked.status, /could not be checked: PermissionError/);
-  assert.deepEqual(unchecked.lines, []);
+  assert.match(refused.status, /permissions need fixing/);
+  assert.equal(refused.buttonLabel, "Fix TMDb token…");
   const missing = tokenText(MISSING_TOKEN);
-  assert.match(missing.status, /^No TMDb token file/);
-  assert.equal(missing.lines, SETUP_LINES);
+  assert.match(missing.status, /^No TMDb token configured/);
+  assert.equal(missing.buttonLabel, "Set TMDb token…");
 });
 
 test("parseExcludes keeps one trimmed pattern per non-blank line", () => {
@@ -111,9 +103,6 @@ test("settingsNotice prioritizes lists folder, then TMDb token status", () => {
   badMode.notice.action.onClick();
   assert.deepEqual(targets, ["lists", "token", "token"]);
 
-  const unreadable = settingsNotice(PROJECT, UNREADABLE_TOKEN, open);
-  assert.equal(unreadable.key, "token-attention");
-
   assert.equal(settingsNotice(PROJECT, READY_TOKEN, open), null);
   assert.equal(settingsNotice(PROJECT, null, open), null);
 });
@@ -134,10 +123,6 @@ test("runBlockReason disables Survey/Parse without lists and Resolve films witho
   );
   assert.equal(
     runBlockReason("resolve-film", PROJECT, BAD_MODE_TOKEN),
-    "Check the TMDb token in Settings before running.",
-  );
-  assert.equal(
-    runBlockReason("resolve-film", PROJECT, UNREADABLE_TOKEN),
     "Check the TMDb token in Settings before running.",
   );
   assert.equal(runBlockReason("resolve-film", PROJECT, READY_TOKEN), "");
@@ -198,17 +183,20 @@ test("token setup notice requests open-settings for token and disables Resolve f
   assert.deepEqual(posted.at(-1).request, { target: "token" });
 });
 
-test("unreadable token focuses token heading when setup lines are hidden", async () => {
-  const { win } = startedSettings(
-    defaultAnswers({
-      "token-status": () => envelope(UNREADABLE_TOKEN),
-    }),
-  );
-  await settle();
+test("token focus lands on token-configure button and opens native secret sheet", async () => {
+  const { win, posted } = await syncedSettings();
   win.pageApp.receive({ event: "menu", item: "settings", target: "token" });
   await settle();
-  assert.equal(byId(win, "token-setup").hidden, true);
-  assert.equal(win.document.activeElement, byId(win, "token-heading"));
+  assert.equal(win.document.activeElement, byId(win, "token-configure"));
+  byId(win, "token-configure").click();
+  await settle();
+  const sheetCalls = posted.filter((m) => m.action === "open-secret-sheet");
+  assert.equal(sheetCalls.length, 1);
+  assert.deepEqual(sheetCalls[0].request, { id: TMDB_SECRET_ID });
+  assert.equal(
+    byId(win, "token-status").textContent,
+    "The TMDb token is configured.",
+  );
 });
 
 test("Show in Finder reveals the project folder", async () => {
@@ -246,10 +234,10 @@ test("a chosen lists folder is saved; a dismissed panel saves nothing", async ()
   assert.equal(byId(win, "notice-headline").textContent, "Saved the project.");
 });
 
-test("a token-status the bridge lost leaves the token lines empty", async () => {
+test("a secret-status the bridge lost leaves the token status empty", async () => {
   const { win } = startedSettings(
     defaultAnswers({
-      "token-status": () => ({ error: { kind: "backend", detail: "crash" } }),
+      "secret-status": () => ({ error: { kind: "native", detail: "crash" } }),
     }),
   );
   await settle();
@@ -257,28 +245,17 @@ test("a token-status the bridge lost leaves the token lines empty", async () => 
   assert.equal(byId(win, "problem").hidden, false);
 });
 
-test("Copy setup lines puts them on the clipboard, or says it could not", async () => {
-  const copied = [];
-  const { win } = await syncedSettings(defaultAnswers(), {
-    clipboard: { writeText: async (text) => copied.push(text) },
-  });
-  byId(win, "token-copy").click();
-  await settle();
-  assert.deepEqual(copied, [SETUP_LINES.join("\n")]);
-  assert.equal(
-    byId(win, "notice-headline").textContent,
-    "Copied the setup lines.",
+test("open-secret-sheet error leaves token status unchanged", async () => {
+  const { win } = await syncedSettings(
+    defaultAnswers({
+      "open-secret-sheet": () => ({
+        error: { kind: "native", detail: "fail" },
+      }),
+    }),
   );
-  const refused = await syncedSettings(defaultAnswers(), {
-    clipboard: undefined,
-  });
-  byId(refused.win, "token-copy").click();
+  byId(win, "token-configure").click();
   await settle();
-  assert.match(
-    byId(refused.win, "notice-headline").textContent,
-    /clipboard refused the text/,
-  );
-  assert.ok(byId(refused.win, "notice").classList.contains("notice-warning"));
+  assert.equal(byId(win, "problem").hidden, false);
 });
 
 test("mountSettingsPane guards null folder, normalizes slashes, and varies missing wording", () => {

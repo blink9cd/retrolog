@@ -14,9 +14,10 @@ NUL anywhere, a file over ``MAX_TOKEN_FILE_BYTES`` or one that is not UTF-8. A r
 names a line number at most, never the path, the value or the name found on the line,
 because a mistyped line may hold the token in any position. An empty value is no token.
 
-On POSIX the open file must be a regular file owned by the current user with no group
-or other permission bits (mode 600 or stricter). Windows has no such bits, so the check
-is skipped there; the file's protection is then its folder's access control list.
+On POSIX the open file must be a regular file owned by the current user with mode 600
+or 400 (no group, other, execute, write-only, or special bits). Windows has no such
+bits, so the check is skipped there; the file's protection is then its folder's access
+control list.
 
 Entry point assumptions: imported by retrolog_resolve, with ``src/`` on ``sys.path``.
 """
@@ -42,8 +43,8 @@ _COMMENT: Final = "#"
 _QUOTES: Final = ("'", '"')
 #: No environment value or header can hold one.
 _NUL: Final = "\x00"
-#: The permission bits a group or other user would read or write the file through.
-_GROUP_OR_OTHER: Final = 0o077
+#: The exact POSIX permission modes accepted (matching SecretStore.isModeOK).
+_ALLOWED_MODES: Final = frozenset({0o600, 0o400})
 #: ``os.open`` flags: read only, and never block on a FIFO planted at the path (the
 #: regular-file check comes after the open). O_NONBLOCK does not exist on Windows.
 _OPEN_FLAGS: Final = os.O_RDONLY | getattr(os, "O_NONBLOCK", 0)
@@ -112,11 +113,12 @@ def mode_refusal(st_mode: int, st_uid: int, uid: int, posix: bool) -> str | None
         return "the token file must be a regular file"
     if st_uid != uid:
         return "the token file must be owned by the current user"
-    if st_mode & _GROUP_OR_OTHER:
+    mode = stat.S_IMODE(st_mode)
+    if mode not in _ALLOWED_MODES:
         # The mode is shown, never the path: it says what to fix without saying where.
         return (
-            "the token file must be readable by its owner only (mode 600); "
-            f"its mode is {stat.S_IMODE(st_mode):03o}"
+            "the token file must be readable by its owner only (mode 600 or 400); "
+            f"its mode is {mode:03o}"
         )
     return None
 

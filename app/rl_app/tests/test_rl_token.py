@@ -10,6 +10,7 @@ import builtins
 import contextlib
 import io
 import os
+import stat
 import sys
 import unittest
 from collections.abc import Iterator
@@ -60,21 +61,48 @@ class TestTokenStatus(fx.FolderCase):
         self.assertEqual(status, rl_token.TokenStatus(True, True, None))
 
     def test_a_group_readable_file(self) -> None:
-        status = self._status(self._token(0o640))
+        path = self._token(0o640)
+        if sys.platform == "win32":
+            fake = os.stat_result(
+                (stat.S_IFREG | 0o640, 0, 0, 1, 1000, 1000, 0, 0, 0, 0)
+            )
+            with (
+                mock.patch.object(rl_token, "_POSIX", True),
+                mock.patch.object(rl_token, "current_uid", return_value=1000),
+                mock.patch.object(os, "stat", return_value=fake),
+            ):
+                status = self._status(path)
+        else:
+            status = self._status(path)
         self.assertEqual((status.present, status.mode_ok), (True, False))
         self.assertIn("640", str(status.reason))
 
     def test_a_file_owned_by_another_user(self) -> None:
         path = self._token(0o600)
-        with mock.patch.object(rl_token, "current_uid", return_value=-5):
-            status = self._status(path)
+        if sys.platform == "win32":
+            fake = os.stat_result(
+                (stat.S_IFREG | 0o600, 0, 0, 1, 1000, 1000, 0, 0, 0, 0)
+            )
+            with (
+                mock.patch.object(rl_token, "_POSIX", True),
+                mock.patch.object(rl_token, "current_uid", return_value=-5),
+                mock.patch.object(os, "stat", return_value=fake),
+            ):
+                status = self._status(path)
+        else:
+            with mock.patch.object(rl_token, "current_uid", return_value=-5):
+                status = self._status(path)
         self.assertEqual((status.present, status.mode_ok), (True, False))
         self.assertIn("owned", str(status.reason))
 
     def test_a_folder_in_its_place(self) -> None:
         path = self.root / "tmdb.env"
         path.mkdir()
-        status = self._status(path)
+        if sys.platform == "win32":
+            with mock.patch.object(rl_token, "_POSIX", True):
+                status = self._status(path)
+        else:
+            status = self._status(path)
         self.assertEqual((status.present, status.mode_ok), (True, False))
 
     def test_a_missing_file(self) -> None:
@@ -101,7 +129,7 @@ class TestTokenStatus(fx.FolderCase):
     def test_no_getuid_off_posix(self) -> None:
         # patch.dict puts the real getuid back when the block ends.
         with mock.patch.dict(os.__dict__):
-            del os.__dict__["getuid"]
+            os.__dict__.pop("getuid", None)
             self.assertEqual(rl_token.current_uid(), -1)
 
     def test_the_default_path_is_resolves_own(self) -> None:
@@ -111,20 +139,49 @@ class TestTokenStatus(fx.FolderCase):
         )
 
 
-class TestTokenAction(fx.FolderCase):
-    """`token-status` stats the default path under HOME and opens nothing."""
+class TestTokenSymlink(fx.FolderCase):
+    """`token_is_symlink` inspects with `os.lstat` alone and never opens."""
 
-    def test_the_action_reads_the_default_path(self) -> None:
+    def test_detects_symlink_regular_and_missing(self) -> None:
+        missing = self.root / "missing.env"
+        target = self.root / "real.env"
+        target.write_text(_FAKE_TOKEN, encoding="utf-8", newline="\n")
+        link = self.root / "link.env"
+        link.symlink_to(target)
+        with _no_open():
+            self.assertFalse(rl_token.token_is_symlink(missing))
+            self.assertFalse(rl_token.token_is_symlink(target))
+            self.assertTrue(rl_token.token_is_symlink(link))
+            with mock.patch.object(Path, "home", return_value=self.root / "elsewhere"):
+                self.assertFalse(rl_token.token_is_symlink(target))
+                self.assertTrue(rl_token.token_is_symlink(link))
+
+    def test_detects_parent_directory_symlink_below_home(self) -> None:
         home = self.root / "home"
-        token = home / ".config" / "retrolog" / "tmdb.env"
-        token.parent.mkdir(parents=True)
-        token.write_text(_FAKE_TOKEN, encoding="utf-8", newline="\n")
-        token.chmod(0o600)
-        with mock.patch.dict(os.environ, {"HOME": str(home)}), _no_open():
-            reply = fx.envelope_of("token-status", {})
-        self.assertEqual(
-            reply["result"], {"present": True, "mode_ok": True, "reason": None}
-        )
+        real_cfg = self.root / "real-config"
+        real_cfg.mkdir(parents=True)
+        real_token = real_cfg / "tmdb.env"
+        real_token.write_text(_FAKE_TOKEN, encoding="utf-8", newline="\n")
+        dot_config = home / ".config"
+        dot_config.mkdir(parents=True)
+        (dot_config / "retrolog").symlink_to(real_cfg)
+        token_path = dot_config / "retrolog" / "tmdb.env"
+        plain = dot_config / "plain" / "tmdb.env"
+        plain.parent.mkdir()
+        plain.write_text(_FAKE_TOKEN, encoding="utf-8", newline="\n")
+        with (
+            mock.patch.dict(os.environ, {"HOME": str(home), "USERPROFILE": str(home)}),
+            mock.patch.object(Path, "home", return_value=home),
+            _no_open(),
+        ):
+            self.assertTrue(rl_token.token_is_symlink(token_path))
+            # A plain file under real directories below HOME is not flagged.
+            self.assertFalse(rl_token.token_is_symlink(plain))
+            # Path equal to HOME or with missing parent below HOME is not flagged.
+            self.assertFalse(rl_token.token_is_symlink(home))
+            self.assertFalse(
+                rl_token.token_is_symlink(home / "absent" / "sub" / "tmdb.env")
+            )
 
 
 if __name__ == "__main__":  # pragma: no cover - direct-invocation entry point

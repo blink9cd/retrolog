@@ -2,15 +2,17 @@
 
 The app never reads, takes, or stores the token. It asks only what the file's
 metadata says: whether it exists, and whether resolve would accept its mode and
-owner (a regular file, owned by the current user, mode 600 or stricter). The
-judgment is resolve's own (`resolve_token.mode_refusal`), and so is the default
-path (`retrolog_resolve.DEFAULT_TOKEN_FILE`), so the two cannot drift apart.
+owner (a regular file, owned by the current user, mode 600 or 400, aligned with
+`page_app_kit`'s `SecretStore`). The judgment is resolve's own
+(`resolve_token.mode_refusal`), and so is the default path
+(`retrolog_resolve.DEFAULT_TOKEN_FILE`), so the two cannot drift apart.
 Nothing here opens the file.
 """
 
 from __future__ import annotations
 
 import os
+import stat
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -54,11 +56,34 @@ def current_uid() -> int:
     return getuid() if getuid is not None else -1
 
 
+def _is_symlink_entry(path: Path) -> bool:
+    """Whether a single path entry is a symbolic link, checked via `os.lstat`."""
+    try:
+        return stat.S_ISLNK(os.lstat(path).st_mode)
+    except OSError:
+        return False
+
+
+def token_is_symlink(path: Path) -> bool:
+    """Whether `path` or any parent component below `HOME` is a symbolic link."""
+    home = Path.home()
+    try:
+        rel = path.relative_to(home)
+    except ValueError:
+        return _is_symlink_entry(path)
+    current = home
+    for part in rel.parts:
+        current = current / part
+        if _is_symlink_entry(current):
+            return True
+    return False
+
+
 def token_status(path: Path) -> TokenStatus:
     """The status of the token file at `path`, from `os.stat` alone; never opened.
 
-    `stat` follows a link, as resolve's own open does, so the file judged is the
-    file resolve would read.
+    `os.stat` follows symbolic links; callers that refuse symlinks (including
+    parent-directory symlinks below `HOME`) must call `token_is_symlink` first.
     """
     try:
         status = os.stat(path)

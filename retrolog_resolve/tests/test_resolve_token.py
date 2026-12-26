@@ -129,9 +129,24 @@ class ModeRefusalTest(unittest.TestCase):
         return resolve_token.mode_refusal(_REGULAR | mode, uid, _ME, posix)
 
     def test_owner_only_is_accepted(self) -> None:
-        for mode in (0o600, 0o400, 0o700):
+        for mode in (0o600, 0o400):
             with self.subTest(mode=oct(mode)):
                 self.assertIsNone(self.refusal(mode))
+
+    def test_non_600_400_owner_and_special_bit_modes_are_refused(self) -> None:
+        for mode, shown in (
+            (0o000, "000"),
+            (0o200, "200"),
+            (0o700, "700"),
+            (0o4600, "4600"),
+            (0o2600, "2600"),
+            (0o1600, "1600"),
+        ):
+            with self.subTest(mode=shown):
+                message = self.refusal(mode)
+                assert message is not None
+                self.assertIn("mode 600 or 400", message)
+                self.assertIn(f"its mode is {shown}", message)
 
     def test_any_group_or_other_bit_is_refused_naming_the_mode(self) -> None:
         for mode, shown in ((0o640, "640"), (0o604, "604"), (0o666, "666")):

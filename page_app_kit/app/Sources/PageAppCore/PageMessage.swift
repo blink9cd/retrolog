@@ -24,6 +24,10 @@ public enum NativeAction: String, CaseIterable, Sendable {
   case openSettings = "open-settings"
   /// Sync a state snapshot to the peer window.
   case syncWindow = "sync-window"
+  /// Open the native secure sheet for a declared secret; replies `{id, configured, mode_ok}`.
+  case openSecretSheet = "open-secret-sheet"
+  /// Query configured/mode status of a declared secret without reading its value.
+  case secretStatus = "secret-status"
 }
 
 /// One message the page posted, once it passed every check.

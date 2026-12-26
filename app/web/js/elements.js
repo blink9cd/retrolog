@@ -4,12 +4,14 @@
 // `run_view.js`, `review_pane.js`, `export_pane.js` with its
 // `handover_view.js`); the ids are index.html's, kept here alone. The review
 // tool's own drawing finds its elements inside the review host by itself.
+import { ensureParityDom } from "./parity_dom.js";
 
 /**
  * The page's elements, looked up once by id.
  * @param {Document} doc
  */
 export function findElements(doc) {
+  ensureParityDom(doc);
   const byId = (/** @type {string} */ id) =>
     /** @type {any} */ (doc.getElementById(id));
   /** @type {(ids: Record<string, string>) => any} */
@@ -19,6 +21,7 @@ export function findElements(doc) {
     ...group({
       problem: "problem",
       problemText: "problem-text",
+      problemActions: "problem-actions",
       problemDismiss: "problem-dismiss",
       workspace: "workspace",
       settingsView: "view-settings",
@@ -43,6 +46,7 @@ export function findElements(doc) {
       action: "settings-notice-action",
       dismiss: "settings-notice-dismiss",
     }),
+    doctor: byId("doctor-panel"),
     toolbar: /** @type {HTMLElement} */ (doc.querySelector("header.toolbar")),
     nav: /** @type {HTMLElement} */ (doc.querySelector("nav.stages")),
     views: {
@@ -64,10 +68,10 @@ export function findElements(doc) {
       saveExcludes: "excludes-save",
       tokenHeading: "token-heading",
       tokenStatus: "token-status",
-      tokenSetup: "token-setup",
-      tokenLines: "token-lines",
-      tokenCopy: "token-copy",
+      tokenConfigure: "token-configure",
       configFiles: "config-files",
+      configEditorBox: "config-editor",
+      pipelineForm: "pipeline-settings-form",
     }),
     run: {
       ...group({
@@ -78,6 +82,10 @@ export function findElements(doc) {
         elapsed: "run-elapsed",
         copy: "run-copy",
         blocked: "run-blocked",
+        blockedSettings: "run-blocked-settings",
+        resolveOptions: "run-resolve-options",
+        resolveRefresh: "run-resolve-refresh",
+        resolveCacheOnly: "run-resolve-cache-only",
         refusal: "run-refusal",
         command: "run-command",
         outcome: "run-outcome",
@@ -97,9 +105,9 @@ export function findElements(doc) {
       token: group({
         box: "run-token",
         status: "run-token-status",
-        lines: "run-token-lines",
-        copy: "run-token-copy",
+        configure: "run-token-configure",
       }),
+      excludeBox: byId("run-exclude"),
       cut: group({
         box: "run-cut",
         text: "run-cut-text",
@@ -115,6 +123,14 @@ export function findElements(doc) {
         apply: "review-apply",
         stop: "review-stop",
         rerun: "review-rerun",
+        openMd: "review-open-md",
+        editOverrides: "review-edit-overrides",
+      }),
+      tomlError: group({
+        box: "review-toml-error",
+        headline: "review-toml-error-headline",
+        detail: "review-toml-error-detail",
+        open: "review-toml-error-open",
       }),
       page: group({
         box: "review-page",
@@ -122,9 +138,12 @@ export function findElements(doc) {
         reveal: "review-page-reveal",
       }),
       pageLine: group({
+        generate: "review-page-generate",
+        open: "review-page-open",
         command: "review-page-command",
         copy: "review-page-copy",
       }),
+      paginationBox: byId("review-pagination"),
     },
     export: findExportElements(byId, group),
   };
@@ -158,6 +177,7 @@ function findExportElements(byId, group) {
       report: "export-report",
       reportHeading: "export-report-heading",
       tools: "export-tools",
+      toolsExtra: "export-tools-extra",
       probe: "probe-copy",
       restore: "restore-copy",
       toolsCommand: "tools-command",
@@ -185,6 +205,9 @@ function findExportElements(byId, group) {
         already: "handover-already",
         go: "handover-go",
         result: "handover-result",
+        recovery: "handover-recovery",
+        revealLog: "handover-reveal-log",
+        moveAside: "handover-move-aside",
       }),
       gates: byId("handover-gates").querySelector("tbody"),
       cut: group({

@@ -53,6 +53,8 @@ _KEYS = st.sampled_from(
         "web_extra",
         "settings_menu",
         "open_file_extensions",
+        "secrets",
+        "doctor_action",
         "unknown",
     ]
 )
@@ -187,6 +189,8 @@ class NamesTest(ClientCase):
                 "open-file",
                 "open-settings",
                 "sync-window",
+                "open-secret-sheet",
+                "secret-status",
             },
         )
 
@@ -360,13 +364,17 @@ class BakedSettingsTest(ClientCase):
                 "menu_items",
                 "settings_menu",
                 "open_file_extensions",
+                "secrets",
+                "doctor_action",
             },
         )
         self.assertEqual(baked["name"], "example-pages")
         self.assertEqual(baked["display_name"], "Example Pages")
-        self.assertEqual(baked["python"], "/invented/bin/python3")
+        self.assertEqual(baked["python"], str(Path("/invented/bin/python3").absolute()))
         self.assertIs(baked["settings_menu"], False)
         self.assertEqual(baked["open_file_extensions"], [])
+        self.assertEqual(baked["secrets"], [])
+        self.assertIsNone(baked["doctor_action"])
         for action in baked["actions"].values():
             self.assertEqual(set(action), {"command", "timeout_seconds", "cancelable"})
 

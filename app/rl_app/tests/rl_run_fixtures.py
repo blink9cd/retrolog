@@ -90,7 +90,9 @@ class RunCase(fx.FolderCase):
         super().setUp()
         self.home = self.root / "home"
         self.home.mkdir()
-        patcher = mock.patch.dict(os.environ, {"HOME": str(self.home)})
+        patcher = mock.patch.dict(
+            os.environ, {"HOME": str(self.home), "USERPROFILE": str(self.home)}
+        )
         patcher.start()
         self.addCleanup(patcher.stop)
         for name in _TOOL_VARIABLES:

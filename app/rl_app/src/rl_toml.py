@@ -9,9 +9,6 @@ page shows is the one a run would print, naming the key at fault.
 
 from __future__ import annotations
 
-import os
-import stat
-import sys
 from collections.abc import Callable, Mapping
 from pathlib import Path
 from types import MappingProxyType
@@ -22,6 +19,7 @@ import parse_checks
 import parse_rules
 import resolve_overrides
 import rl_errors
+import rl_files
 import rl_project
 import survey_write
 
@@ -50,17 +48,6 @@ _LOADER_ERRORS = (
     resolve_overrides.OverridesError,
     export_config.ConfigError,
 )
-
-# An `if`, not a module-level assert: mypy checks this file once per platform
-# (win32, linux, and darwin), and an assert would hide every name below it.
-if sys.platform == "win32":  # pragma: only-on win32
-    _NO_FOLLOW = 0  # pragma: only-on win32
-    _NON_BLOCK = 0  # pragma: only-on win32
-else:  # pragma: only-on posix
-    #: Refuse a link swapped in as the final path component after resolution.
-    _NO_FOLLOW = os.O_NOFOLLOW
-    #: Avoid blocking when opening a FIFO before `fstat` rejects it.
-    _NON_BLOCK = os.O_NONBLOCK
 
 
 def toml_file(name: TomlName) -> Path:
@@ -91,20 +78,12 @@ def validate_toml(name: TomlName, text: str) -> str | None:
 
 def _read_bounded_bytes(path: Path) -> bytes | str:
     """Open `path` without following a final link, verify it is regular, and read bounded bytes."""
-    descriptor: int | None = None
     try:
-        descriptor = os.open(path, os.O_RDONLY | _NO_FOLLOW | _NON_BLOCK)
-        if not stat.S_ISREG(os.fstat(descriptor).st_mode):
-            return "is not a regular file"
-        stream = os.fdopen(descriptor, "rb")
-        descriptor = None
-        with stream:
-            data = stream.read(MAX_TOML_BYTES + 1)
+        data = rl_files.read_regular_bounded(path, MAX_TOML_BYTES + 1)
+    except rl_files.NotRegularFileError:
+        return "is not a regular file"
     except OSError as exc:
         return survey_write.describe_error(exc)
-    finally:
-        if descriptor is not None:
-            os.close(descriptor)
     if len(data) > MAX_TOML_BYTES:
         return _oversize(len(data))
     return data

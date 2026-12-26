@@ -10,7 +10,7 @@ import {
   appliedText,
   reviewData,
 } from "../js/review_pane.js";
-import { envelope, settle } from "./dom_helpers.mjs";
+import { deferred, envelope, settle } from "./dom_helpers.mjs";
 import {
   FOLDER,
   SHA,
@@ -308,4 +308,138 @@ test("reset saves what waits, then clears the pane", async () => {
   assert.equal(t.els.host.hidden, true);
   assert.equal(t.els.entries.children.length, 0);
   assert.equal(t.els.apply.disabled, true);
+});
+
+test("reset dispatches a waiting pending edit even when an autosave is already in flight", async () => {
+  const save1 = deferred();
+  let saveCalls = 0;
+  const t = pane({
+    "review-load": () => loaded(),
+    "review-save": () => {
+      saveCalls += 1;
+      return saveCalls === 1 ? save1.promise : envelope({});
+    },
+  });
+  await t.view.show("film");
+  chooseNone(t.win, "Invented One");
+  t.delay.fire();
+  await settle();
+  chooseSkip(t.win, "Invented Two");
+  const done = t.view.reset();
+  save1.resolve(envelope({}));
+  assert.equal(await done, true);
+  const saves = t.posted.filter((c) => c.action === "review-save");
+  assert.equal(saves.length, 2);
+  assert.deepEqual(JSON.parse(JSON.stringify(saves[1].request.answers)), {
+    "film\u0000Invented One\u0000a.txt:1": { unresolvable: true },
+    "film\u0000Invented Two\u0000a.txt:2": { skip: true },
+  });
+
+  // When the prior in-flight save fails, reset still sends the waiting pick, resolves false, and leaves status clear.
+  const fail1 = deferred();
+  const fail2 = deferred();
+  let failCalls = 0;
+  const failing = pane({
+    "review-load": () => loaded(),
+    "review-save": () => {
+      failCalls += 1;
+      return failCalls === 1 ? fail1.promise : fail2.promise;
+    },
+  });
+  await failing.view.show("film");
+  chooseNone(failing.win, "Invented One");
+  failing.delay.fire();
+  await settle();
+  chooseSkip(failing.win, "Invented Two");
+  const failedDone = failing.view.reset();
+  fail1.resolve(envelope({}, 2, "disk full\n"));
+  fail2.resolve(envelope({}, 2, "disk full\n"));
+  assert.equal(await failedDone, false);
+  assert.equal(
+    failing.posted.filter((c) => c.action === "review-save").length,
+    2,
+  );
+  assert.equal(failing.els.status.textContent, "");
+});
+
+test("in-app pagination navigates pages, changes page size, merges saves, and applies from_saved", async () => {
+  const pageReply = (req) => {
+    const page = req.page ?? 1;
+    const pageSize = req.page_size ?? 50;
+    const base = loaded();
+    return envelope({
+      ...base.result,
+      pagination: {
+        page,
+        page_size: pageSize,
+        total_entries: 120,
+        total_pages: 3,
+        start: (page - 1) * pageSize + 1,
+        end: Math.min(120, page * pageSize),
+      },
+    });
+  };
+  const t = pane({
+    "review-load": pageReply,
+    "review-apply": () =>
+      envelope({ written: 3, kept: 1, undecided: 0, inputs: {} }),
+  });
+  await t.view.show("film");
+  assert.equal(t.els.pagination.box.hidden, false);
+  assert.equal(t.els.pagination.prev.disabled, true);
+  assert.equal(t.els.pagination.next.disabled, false);
+  assert.equal(t.els.pagination.info.textContent, "Page 1 of 3 (1-50 of 120)");
+
+  // Clicking Prev on page 1 is a no-op; Next loads page 2.
+  t.els.pagination.prev.click();
+  chooseNone(t.win, "Invented One");
+  t.els.pagination.next.click();
+  await settle();
+  const saveCall = t.posted.find((c) => c.action === "review-save");
+  assert.equal(saveCall.request.merge, true);
+  const load2 = t.posted.filter((c) => c.action === "review-load").at(-1);
+  assert.deepEqual(load2.request, {
+    folder: FOLDER,
+    medium: "film",
+    page: 2,
+    page_size: 50,
+  });
+  assert.equal(t.els.pagination.prev.disabled, false);
+
+  // Previous goes back to page 1.
+  t.els.pagination.prev.click();
+  await settle();
+  assert.equal(t.els.pagination.prev.disabled, true);
+
+  // Changing page size reloads page 1 with the new page size.
+  t.els.pagination.size.value = "25";
+  t.els.pagination.size.dispatchEvent(new t.win.Event("change"));
+  await settle();
+  const load25 = t.posted.filter((c) => c.action === "review-load").at(-1);
+  assert.deepEqual(load25.request, {
+    folder: FOLDER,
+    medium: "film",
+    page: 1,
+    page_size: 25,
+  });
+
+  // Invalid page size falls back to default 50.
+  t.els.pagination.size.value = "0";
+  t.els.pagination.size.dispatchEvent(new t.win.Event("change"));
+  await settle();
+
+  // Multi-page Apply sends from_saved: true.
+  t.els.apply.click();
+  await settle();
+  const applyCall = t.posted.find((c) => c.action === "review-apply");
+  assert.deepEqual(applyCall.request, {
+    folder: FOLDER,
+    medium: "film",
+    from_saved: true,
+  });
+
+  // Next at the last page is a no-op.
+  await t.view.show("film", 3);
+  assert.equal(t.els.pagination.next.disabled, true);
+  t.els.pagination.next.click();
 });

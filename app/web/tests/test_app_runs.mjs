@@ -54,8 +54,11 @@ test("a refused Open stops an export in flight; nothing stays running", async ()
 
 test("an export row counts its run; a Review row its resolve's undecided", async () => {
   const answers = defaultAnswers({
-    "token-status": () =>
-      envelope({ present: true, mode_ok: true, reason: null }),
+    "secret-status": () => ({
+      id: "tmdb-token",
+      configured: true,
+      mode_ok: true,
+    }),
     "run-export": () =>
       envelope({
         exit: 0,

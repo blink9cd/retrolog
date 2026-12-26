@@ -11,6 +11,7 @@ import shutil
 import sys
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -226,9 +227,20 @@ class TestG3(hf.HandoverCase):
     def test_a_round_file_that_cannot_be_read_fails(self) -> None:
         folder = self.ready_round()
         path = folder / "letterboxd-001.csv"
-        path.chmod(0)
-        self.addCleanup(path.chmod, 0o600)
-        gate = self.gate(self.check(), "G3")
+        if sys.platform == "win32":
+            real_sha = rl_project.file_sha256
+
+            def _deny(target: Path) -> str:
+                if target == path:
+                    raise PermissionError("denied")
+                return real_sha(target)
+
+            with mock.patch.object(rl_project, "file_sha256", side_effect=_deny):
+                gate = self.gate(self.check(), "G3")
+        else:
+            path.chmod(0)
+            self.addCleanup(path.chmod, 0o600)
+            gate = self.gate(self.check(), "G3")
         self.assertEqual(gate["state"], "fail")
         self.assertIn("letterboxd-001.csv cannot be read", gate["reason"])
 

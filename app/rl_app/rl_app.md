@@ -47,10 +47,13 @@ It is printed as one line of ASCII JSON, so the bytes do not depend on the strea
 
 ## The action tables
 
-`src/rl_dispatch.py` builds one table from five modules, each exporting `ACTIONS` (a name to
-handler mapping): `rl_actions` (the core actions below), `rl_runs` (the survey, parse, and
-resolve runs), `rl_export_run` (the export run and its records), `rl_review` (the review pane),
-and `rl_handover` (the import guard). A name two modules both claim stops the
+`src/rl_dispatch.py` builds one table from ten modules, each exporting `ACTIONS` (a name to
+handler mapping): `rl_actions` (the core actions below), `rl_config` (`read-config`,
+`save-config`), `rl_doctor` (`doctor`), `rl_runs` (the survey, parse, and resolve runs),
+`rl_export_run` (the export run and its records), `rl_export_review` (`read-export-review`),
+`rl_tools_run` (`run-restore`, `run-probe`, `run-review-page`), `rl_recovery`
+(`recover-project`), `rl_review` (the review pane), and `rl_handover` (the import guard). A
+name two modules both claim stops the
 backend at import; a name in none of them is refused with exit 2. `rl_runs.COMMAND_LINES` maps each run's name (and `probe`, `restore`, and `review-page`, below) to the builder of its equivalent
 command line (`src/rl_lines.py`), which both the run and `command-line` use, so the line shown
 is the line run.
@@ -67,9 +70,16 @@ request's `body` for its own handler.
 | `open-project` | `folder` | `project`, `inputs`, `stages`, `adopted` |
 | `save-project` | `folder`, `project` | `project`, `inputs` |
 | `validate-toml` | `name`, `text` | `ok`, `error` |
-| `token-status` | none | `present`, `mode_ok`, `reason` |
+| `read-config` | `folder`, `name` | `exists`, `valid`, `error`, `config`, `has_comments` |
+| `save-config` | `folder`, `name`, `config` | `ok`, `inputs` (refusal: `ok`, `error`) |
+| `doctor` | optional `folder` | `ok`, `checks` |
 | `probe-interpreter` | none | `python`, `modules`, `ok` |
 | `command-line` | `folder`, `run`, optional `fields` | `argv`, `text` |
+| `read-export-review` | `folder`, `service`, `round`, optional `kind`, `page`, `page_size` | `service`, `round`, `kind`, `kind_counts`, `entries`, `total`, `page`, `page_size`, `total_pages`, `truncated` |
+| `run-restore` | `folder`, `backup`, optional `current` | `exit`, `outcome`, `restore_md`, `truncated`, `whole`, `rows`, `out_dir`, `csv_path` |
+| `run-probe` | `folder`, `round`, optional `refresh`, `cache_only`, `control_id`, `confirmed` | `exit`, `outcome`, `report_md`, `truncated`, `whole`, `report_path` |
+| `run-review-page` | `folder`, `medium` | `exit`, `outcome`, `medium`, `page`, `page_exists` |
+| `recover-project` | `folder`, `op` (`clear-stale-ticks` or `move-handovers-aside`) | op-specific recovery fields |
 
 A `folder` is always absolute, because the backend runs in no particular working directory.
 `name` is one of `rules`, `overrides`, or `export`.
@@ -101,11 +111,29 @@ pane picks the round to check and hand over from this list, so no folder name is
   `load_rules`, resolve's `load_overrides`, or export's `load_config`, given the text's UTF-8
   bytes. `error` is the loader's message, naming the key at fault; the envelope's `exit` is 2
   when there is one.
-- **`token-status`** checks resolve's default token file (`DEFAULT_TOKEN_FILE` in
-  `retrolog_resolve.py`, under the current HOME) with `os.stat` alone: the file is never
-  opened, and the token never read. `mode_ok` is resolve's own judgment of the mode and owner
-  (a regular file, owned by the current user, mode 600 or stricter), and `reason` its refusal,
-  which names the mode and never the path.
+- **`read-config`** reads `rules.toml`, `overrides.toml`, or `export.toml` inside the
+  project as a JSON-safe object (`tomllib` dates and times converted via `.isoformat()`,
+  non-finite floats converted as strings), reports whether TOML comments exist outside
+  quoted strings (`has_comments`), and validates the text with the tool's own loader. A
+  missing file answers `exit` 0 with `exists: false`. Syntax errors, >4,300-digit integer
+  errors, and recursion errors answer `exit` 0 with `exists: true`, `valid: false`,
+  `config: null`, and `error`.
+- **`save-config`** renders deterministic TOML for `rules.toml`, `overrides.toml`, or
+  `export.toml`, validates it with the tool's own loader, and writes it atomically inside
+  the project (`survey_write.write_atomic`). Invalid edits are refused with `exit` 2,
+  `ok: false`, and the bounded loader message as `error`, leaving the file untouched.
+- **`doctor`** runs preflight checks for Python/`docx`/`lxml`, the TMDb token (via
+  `lstat`/`stat` alone, never reading the secret), and the five required pipeline tools,
+  plus (when `folder` is supplied) the project folder, stage room, lists folder,
+  `handovers.json`, export account paths, and project TOML files. Each actionable check
+  includes an `action` object for the Doctor panel.
+- **`recover-project`** runs one explicit recovery op: `clear-stale-ticks` clears
+  `ticks` in an oversized schema-1 `project.json`, verifies stage room, saves atomically,
+  and answers `project`, `inputs`, `rounds`, `stages`, and `adopted: false`;
+  `move-handovers-aside` holds the handover lock, unlinks a leaf symlink
+  (`removed_symlink: true`, `backup: null`), or renames a corrupt `handovers.json` to a
+  non-colliding `handovers.bad-<timestamp>[-N].json` backup (`backup`,
+  `removed_symlink: false`).
 - **`probe-interpreter`** imports `docx` and `lxml.etree` for real (a package present but
   broken is found only that way), and answers each, the Python version, and `ok`. The
   envelope's `exit` is 2 when either fails, so install can refuse that interpreter.
@@ -116,14 +144,13 @@ pane picks the round to check and hand over from this list, so no folder name is
   384 KiB encoded are refused (`is too long to show`) rather than cut, since a cut line would
   not run: each exclude is its own argument, and shell quoting grows an apostrophe sevenfold.
 
-  Two lines are for tools the app never runs: probe and restore stay on the command line, and
-  the app shows their lines at the Letterboxd round for the operator to copy. `probe`, with
+  Three copyable lines correspond to in-app actions: `run-probe`, `run-restore`, and
+  `run-review-page`. `probe`, with
   `fields` `{"round"}` (a round's folder name, as `round-001`), runs `retrolog_probe` on that round's import files, writing its report as
-  `export/letterboxd/probe-<round>.md` and its cache as `probe-cache.json` in that same folder;
-  probe refuses a report that exists, so it is removed to probe the same round again.
+  `export/letterboxd/probe-<round>.md` (or a numbered variant via `run-probe`) and its cache as `probe-cache.json` in that same folder.
   `restore`, with `fields` `{"backup"}` (the account export kept from before the deletion,
   read against the project folder when relative), runs `retrolog_restore` with that export as
-  `--backup`, the project's Letterboxd account export as `--current`, and
+  `--backup`, the project's Letterboxd account export as `--current` (or an explicit `current` override), and
   `export/letterboxd/restore/` as `--out`. Each output path is confined to the project, as a
   run's is.
 
@@ -138,7 +165,7 @@ pane picks the round to check and hand over from this list, so no folder name is
 | `run-survey` | `folder` | `exit`, `outcome`, `counts`, `report_md`, `truncated`, `whole` |
 | `run-parse` | `folder` | `exit`, `outcome`, `kinds`, `items`, `truncated`, `whole` |
 | `run-resolve` | `folder`, `medium` | `exit`, `outcome`, `kinds`, `undecided` |
-| `run-export` | `folder`, `service`, `mode` | `exit`, `outcome`, `kinds`, `held`, `files`, `fingerprint`, and `round` for a round |
+| `run-export` | `folder`, `service`, `mode` | `exit`, `outcome`, `kinds`, `held`, `files`, `fingerprint`, `review_entries`, `review_truncated`, and `round` for a round |
 
 Each also answers `project` and `inputs`. `medium` is `film` or `book`; `service` is
 `letterboxd` or `goodreads`; `mode` is `dry-run`, `round`, or `test-film`. A field the action
@@ -205,18 +232,22 @@ budget and measures it against both.
 **Settings.** Each output folder is the layout's own: `survey/`, `parsed/`, `resolved-films/`
 and `resolved-books/` (resolve with `--medium film` or `book`), and `export/<service>/`.
 `project.json`'s settings pass on as the tool's options, in their `--option=value` form so a
-value that starts with a dash stays a value: `survey.group_depth` and `samples`, `excludes`
-(survey and parse, each as `--exclude=`), `resolve.directors`, `vote_ratio`, `vote_floor`, and
-`research` (`true` or `false`, as `--research` or `--no-research`), and
-`export.<service>.rows_per_file` and `max_bytes`. `export.<service>.account` is the account
+value that starts with a dash stays a value: `survey.group_depth`, `samples`,
+`no_convert` (emits `--no-convert` when `true`), `max_file_mb`, and `timeout`; `excludes`
+(survey and parse, each as `--exclude=`); `resolve.directors`, `vote_ratio`, `vote_floor`,
+and `research` (`true` or `false`, as `--research` or `--no-research`), plus `contact`
+(passed via `RETROLOG_CONTACT`, not argv) and `timeout`; and
+`export.<service>.rows_per_file`, `max_bytes`, and `timeout`. `export.<service>.account` is the account
 export's path, read against the project folder when relative. Any other key is refused, so a
 misspelled one is noticed; a value's range is the tool's to judge. A setting left out takes
 the tool's own default. Resolve gets `--overrides` once `overrides.toml` exists.
 
-**The token.** A film resolve is refused before it starts, running nothing, unless resolve's
-default token file is present, owned by the user, and mode 600 or stricter (`rl_token`, by
-`stat` alone). The refusal gives the lines that create the file, naming it as `~/...`, and
-says books resolve without it.
+**The token.** A film resolve is refused before it starts (unless `cache_only` is true),
+running nothing, unless resolve's default token file is a regular file (never a symlink),
+owned by the user, and mode `0600` or `0400` (`rl_token`, via `os.lstat`). The refusal directs
+the operator to **Settings -> TMDb token** (and the in-app **Set / Fix TMDb token** sheet)
+without terminal commands, and says books resolve without it. Token status queries in the UI
+go through the kit's native `secret-status` and `open-secret-sheet` actions.
 
 **Pre-run TOML validation.** Before spawning `retrolog_parse`, `retrolog_resolve` (after the
 film token check), or `retrolog_export`, the backend checks `rules.toml`, `overrides.toml`, or
@@ -266,33 +297,44 @@ A dry run whose inputs cannot all be read records a `null` fingerprint; a test f
 
 | Action | Request fields | Result fields |
 | --- | --- | --- |
-| `review-load` | `folder`, `medium` | `review`, `sha`, `answers` |
-| `review-save` | `folder`, `medium`, `sha`, `answers` | none |
-| `review-apply` | `folder`, `medium`, `picks` | `exit`, `outcome`, `written`, `kept`, `undecided`, `inputs` |
+| `review-load` | `folder`, `medium`, optional `page`, `page_size` | `review`, `sha`, `answers`, `pagination` |
+| `review-save` | `folder`, `medium`, `sha`, `answers`, optional `merge` | none |
+| `review-apply` | `folder`, `medium`, `picks` or `from_saved` | `exit`, `outcome`, `written`, `kept`, `undecided`, `inputs` |
 
 The pane reads the `review.json` that medium's resolve wrote, in `resolved-films/` or
 `resolved-books/`; before there is one, each action is refused.
 
 - **`review-load`** answers `review`, the data block the review tool's own page embeds
-  (`review_read.page_data`), checked by its own reader, whose message a refusal quotes; `sha`,
-  the review's SHA-256; and `answers`, those autosaved for that digest, or `null`. A review
-  whose data passes 512 KiB as encoded is refused rather than cut, naming
-  `resolved-<medium>s/review.html`, the review tool's own page, which works standalone at any
-  size. The refusal's result is `medium`, `page` (that project-relative path), and
-  `page_exists`, true only when the page is a file and not a link; the pane offers the runnable
-  line that writes it (`command-line` with `review-page`) with Copy, and Show in Finder only
-  once the page exists.
+  (`review_read.page_data`), checked by its own reader, whose message a refusal quotes,
+  sliced to `page` (default `1`) and `page_size` (default `50`, maximum `100`) and bounded
+  to `REVIEW_BUDGET`; `sha`, the review's SHA-256; `answers`, those autosaved for that
+  digest (filtered to the page's keys when `total_pages > 1`), or `null`; and
+  `pagination` (`page`, `page_size`, `total_entries`, `total_pages`, `start`, and
+  `end`). Only when a single page or entry still passes `REVIEW_BUDGET` is the request
+  refused rather than cut, naming `resolved-<medium>s/review.html`, the review tool's own
+  page, which works standalone at any size. The refusal's result is `medium`, `page` (that
+  project-relative path), and `page_exists`, true only when the page is a file and not a
+  link; the pane can generate it in-app (`run-review-page`) or copy its command line
+  (`command-line` with `review-page`), and shows **Show in Finder** only once the page
+  exists.
 - **`review-save`** keeps the page's `answers`, an object of entry keys to answers, as
   `review/answers-<medium>-<sha12>.json`, atomically, for the review whose `sha` (64 lowercase
-  hex digits) it names. Answers saved for another review are never loaded for this one.
-  Answers over 128 KiB as encoded are refused, nothing saved, and a file holding more (edited
-  by hand) is not loaded.
-- **`review-apply`** writes the page's `picks` object to
-  `review/picks-<medium>-<sha12>.json`, then runs `retrolog_review --mode overrides` on it:
-  with `--out` while there is no `overrides.toml`, and with `--append-to` on it every time
-  after. `written`, `kept`, and `undecided` come from the review tool's own picks reader, on
-  exit 0 only; on a refusal they are `null`. `inputs` is the TOMLs' digests after the apply.
-  Its `report` is bounded as a run's is.
+  hex digits) it names. When optional `merge` is `true` (default `false`), it merges the
+  incoming entries into existing answers saved for that `sha`, validating each answer's
+  shape (`review_picks.validate_answer`) both before and after merging. Answers saved for
+  another review are never loaded for this one.
+  Answers (including the merged total when `merge` is `true`) over 128 KiB as encoded are
+  refused, nothing saved, and a file holding more (edited by hand) is not loaded.
+- **`review-apply`** writes `review/picks-<medium>-<sha12>.json` either from the request's
+  `picks` object or, when optional `from_saved` is `true` (default `false`), built across
+  every entry of `review.json` from the saved answers for that `sha` (validated before
+  building; entries in `most-voted`, `variant`, `re-searched`, and `no-isbn` default to
+  `"keep"` unless overridden). When `from_saved` is `false`, `picks` is required. It then
+  runs `retrolog_review --mode overrides` on it: with `--out` while there is no
+  `overrides.toml`, and with `--append-to` on it every time after. `written`, `kept`, and
+  `undecided` come from the review tool's own picks reader, on exit 0 only; on a refusal
+  or unreadable counts (which emit a warning) they are `null`. `inputs` is the TOMLs'
+  digests after the apply. Its `report` is bounded as a run's is.
 
 ## Handover actions
 

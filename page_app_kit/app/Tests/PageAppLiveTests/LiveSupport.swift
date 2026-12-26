@@ -94,12 +94,15 @@ final class FakePanels: NativePanels {
   var file: String?
   var destination: String?
   var askedExtensions: [String]?
+  var askedDirectories: Bool?
   var askedName: String?
   var revealed: [String] = []
   var confirmAnswer = false
   var askedConfirm: [ConfirmRequest] = []
   var openedFiles: [URL] = []
   var openFileResult = true
+  var secretResult: SecretSheetResult = .cancel
+  var askedSecrets: [(spec: SecretSpec, configured: Bool, modeOK: Bool, symlinked: Bool)] = []
   var lastRole: WindowRole?
 
   func chooseFolder(from role: WindowRole, done: @escaping @MainActor (String?) -> Void) {
@@ -110,8 +113,16 @@ final class FakePanels: NativePanels {
   func chooseFile(
     extensions: [String], from role: WindowRole, done: @escaping @MainActor (String?) -> Void
   ) {
+    chooseFile(extensions: extensions, directories: false, from: role, done: done)
+  }
+
+  func chooseFile(
+    extensions: [String], directories: Bool, from role: WindowRole,
+    done: @escaping @MainActor (String?) -> Void
+  ) {
     lastRole = role
     askedExtensions = extensions
+    askedDirectories = directories
     done(file)
   }
 
@@ -139,6 +150,24 @@ final class FakePanels: NativePanels {
     openedFiles.append(url)
     return openFileResult
   }
+
+  func enterSecret(
+    _ spec: SecretSpec, configured: Bool, from role: WindowRole,
+    done: @escaping @MainActor (SecretSheetResult) -> Void
+  ) {
+    enterSecret(
+      spec, configured: configured, modeOK: true, symlinked: false, from: role, done: done)
+  }
+
+  func enterSecret(
+    _ spec: SecretSpec, configured: Bool, modeOK: Bool, symlinked: Bool, from role: WindowRole,
+    done: @escaping @MainActor (SecretSheetResult) -> Void
+  ) {
+    lastRole = role
+    askedSecrets.append(
+      (spec: spec, configured: configured, modeOK: modeOK, symlinked: symlinked))
+    done(secretResult)
+  }
 }
 
 /// A recent-folders store over a UserDefaults suite of its own, removed by `discard()`.
@@ -155,7 +184,8 @@ func scratchRecents() -> (RecentFolders, () -> Void) {
 @MainActor
 func liveBridge(
   _ settings: AppSettings, scratch: borrowing LiveScratch, panels: FakePanels = FakePanels(),
-  recents: RecentFolders? = nil, isFilePackage: (@MainActor (String) -> Bool)? = nil
+  recents: RecentFolders? = nil, isFilePackage: (@MainActor (String) -> Bool)? = nil,
+  secretsHome: URL? = nil
 ) -> (BridgeHandler, Received) {
   let received = Received()
   // A suite of its own that these callers never write, so no preferences file is made.
@@ -163,17 +193,18 @@ func liveBridge(
     recents
     ?? RecentFolders(
       defaults: UserDefaults(suiteName: "page-app-live-\(UUID().uuidString)") ?? .standard)
+  let home = secretsHome ?? scratch.folder
   let bridge =
     if let isFilePackage {
       BridgeHandler(
         settings: settings, runner: LiveBackendRunner(),
         requests: RequestFiles(folder: scratch.requests), panels: panels, recents: store,
-        isFilePackage: isFilePackage, receive: { received.texts.append($0) })
+        isFilePackage: isFilePackage, secretsHome: home, receive: { received.texts.append($0) })
     } else {
       BridgeHandler(
         settings: settings, runner: LiveBackendRunner(),
         requests: RequestFiles(folder: scratch.requests), panels: panels, recents: store,
-        receive: { received.texts.append($0) })
+        secretsHome: home, receive: { received.texts.append($0) })
     }
   return (bridge, received)
 }

@@ -9,7 +9,7 @@ import PageAppCore
 import Security
 
 /// This process's own signature, read from the running code and the code on disk.
-enum CodeSeal {
+public enum CodeSeal {
   /// The code on disk's check: strict validation of every architecture, resources
   /// included. The default validity check seals the bundle's resources (the web folder and
   /// the settings among them), and no flag here turns that off: `kSecCSDoNotValidateResources`
@@ -34,7 +34,7 @@ enum CodeSeal {
   /// The seal of the code this process runs from, for the settings file `resource`: the
   /// running code must be valid (`SecCodeCheckValidity`) as well as its code on disk
   /// (`SecStaticCodeCheckValidity`, resources included).
-  static func ofSelf(resource: String) -> SettingsTrust.Seal {
+  public static func ofSelf(resource: String) -> SettingsTrust.Seal {
     var running: SecCode?
     var code: SecStaticCode?
     guard SecCodeCopySelf([], &running) == errSecSuccess, let running,
@@ -50,7 +50,7 @@ enum CodeSeal {
 
   /// The seal of the code at `path` (a bundle or an executable), for `resource`; none when
   /// the path holds no code.
-  static func ofCode(at path: String, resource: String) -> SettingsTrust.Seal {
+  public static func ofCode(at path: String, resource: String) -> SettingsTrust.Seal {
     var code: SecStaticCode?
     guard SecStaticCodeCreateWithPath(URL(filePath: path) as CFURL, [], &code) == errSecSuccess,
       let code

@@ -203,8 +203,8 @@ test("an Open of a project with no rounds leaves none of the last one's", async 
         rounds: replies.shift(),
         adopted: false,
       }),
-    "token-status": () =>
-      hold ?? envelope({ present: true, mode_ok: true, reason: null }),
+    "secret-status": () =>
+      hold ?? { id: "tmdb-token", configured: true, mode_ok: true },
   });
   byId(win, "nav-export-goodreads").click();
   assert.equal(byId(win, "handover-round").value, "round-002");

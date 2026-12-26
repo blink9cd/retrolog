@@ -90,7 +90,8 @@
   gap: 8px;
 }
 
-/* The dot before a run's state text: decorative, the text says the same. */
+/* The dot before a run's state text or a Review row's count: decorative,
+   the text says the same. */
 .state-dot {
   flex: none;
   align-self: center;
@@ -100,12 +101,14 @@
   background: var(--dot-none);
 }
 
-.state-dot[data-state="done"] {
+.state-dot[data-state="done"],
+.state-dot[data-state="decided"] {
   background: var(--dot-done);
 }
 
 .state-dot[data-state="stale"],
-.state-dot[data-state="stopped"] {
+.state-dot[data-state="stopped"],
+.state-dot[data-state="undecided"] {
   background: var(--dot-stale);
 }
 

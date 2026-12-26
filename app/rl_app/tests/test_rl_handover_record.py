@@ -6,6 +6,7 @@ fixtures import puts every module on `sys.path`, so the file also runs alone.
 
 from __future__ import annotations
 
+import errno
 import json
 import os
 import shutil
@@ -388,6 +389,13 @@ class TestLogRefusals(hf.HandoverCase):
         (self.folder / "handovers.json").symlink_to(outside)
         self.assertRefused(self.record(), "outside the project folder")
         self.assertEqual(outside.read_text(encoding="utf-8"), "[]")
+
+    def test_a_lock_open_os_error_is_refused(self) -> None:
+        self.ready_round()
+        with mock.patch.object(
+            rl_lock.os, "open", side_effect=OSError(errno.ELOOP, "loop")
+        ):
+            self.assertRefused(self.record(), "cannot be opened")
 
 
 class TestFileEntry(unittest.TestCase):

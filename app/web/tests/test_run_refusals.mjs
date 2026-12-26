@@ -4,9 +4,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { isTokenRefusal } from "../js/run_view.js";
-import { SETUP_LINES } from "../js/token_setup.js";
 import {
-  FOLDER,
   actions,
   byId,
   defaultAnswers,
@@ -66,60 +64,49 @@ test("a broken-TOML refusal shows the file error and opens it in Editor", async 
   });
 });
 
-test("a film resolve refused for its token shows the setup lines beside Run", async () => {
-  const copied = [];
+test("a film resolve refused for its token opens the native secret sheet beside Run", async () => {
   let checks = 0;
   const answers = defaultAnswers({
-    "token-status": () => {
+    "secret-status": () => {
       checks += 1;
       // Ready when opened so Run is enabled; then missing when run-resolve refuses.
       return checks === 1
-        ? envelope({ present: true, mode_ok: true, reason: null })
-        : envelope({ present: false, mode_ok: false, reason: null });
+        ? { id: "tmdb-token", configured: true, mode_ok: true }
+        : { id: "tmdb-token", configured: false, mode_ok: false };
     },
+    "open-secret-sheet": () => ({
+      id: "tmdb-token",
+      configured: true,
+      mode_ok: true,
+    }),
     "run-resolve": FILM_REFUSAL,
   });
-  const { win, posted } = await showStage(answers, "resolve-film", {
-    clipboard: { writeText: async (text) => copied.push(text) },
-  });
+  const { win, posted } = await showStage(answers, "resolve-film");
   byId(win, "run-start").click();
   await settle();
-  assert.equal(actions(posted).filter((a) => a === "token-status").length, 2);
+  assert.equal(actions(posted).filter((a) => a === "secret-status").length, 2);
   assert.equal(byId(win, "run-token").hidden, false);
   assert.match(
     byId(win, "run-token-status").textContent,
-    /^No TMDb token file/,
+    /^No TMDb token configured/,
   );
-  assert.equal(
-    byId(win, "run-token-lines").textContent,
-    SETUP_LINES.join("\n"),
-  );
-  byId(win, "run-token-copy").click();
-  await settle();
-  assert.deepEqual(copied, [SETUP_LINES.join("\n")]);
+  assert.equal(byId(win, "run-token-configure").textContent, "Set TMDb token…");
   // After the refusal's fresh check saw a missing token, Run is now disabled.
   assert.equal(byId(win, "run-start").disabled, true);
-  // A token synced as ready from Settings re-enables Run and shows no lines to copy.
-  answers["token-status"] = () =>
-    envelope({ present: true, mode_ok: true, reason: null });
-  win.pageApp.receive({
-    event: "window-sync",
-    state: {
-      folder: FOLDER,
-      project: null,
-      token: { present: true, mode_ok: true, reason: null },
-    },
-  });
-  assert.equal(byId(win, "run-start").disabled, false);
-  byId(win, "run-start").click();
+  // Clicking the native secret sheet button configures the token and re-enables Run.
+  byId(win, "run-token-configure").click();
   await settle();
   assert.equal(
-    byId(win, "run-token-status").textContent,
-    "The TMDb token file is in place.",
+    actions(posted).filter((a) => a === "open-secret-sheet").length,
+    1,
   );
-  assert.equal(byId(win, "run-token-copy").hidden, true);
-  // A token-status the bridge lost leaves the refusal line alone.
-  answers["token-status"] = () => ({ error: { kind: "backend", detail: "x" } });
+  assert.equal(byId(win, "run-start").disabled, false);
+  assert.equal(
+    byId(win, "run-token-status").textContent,
+    "The TMDb token is configured.",
+  );
+  // A secret-status the bridge lost leaves the refusal line alone.
+  answers["secret-status"] = () => ({ error: { kind: "native", detail: "x" } });
   byId(win, "run-start").click();
   await settle();
   assert.equal(byId(win, "run-token").hidden, true);
@@ -134,7 +121,7 @@ test("a book resolve refused asks nothing about the token", async () => {
   const { win, posted } = await showStage(answers, "resolve-book");
   byId(win, "run-start").click();
   await settle();
-  assert.equal(actions(posted).filter((a) => a === "token-status").length, 1);
+  assert.equal(actions(posted).filter((a) => a === "secret-status").length, 1);
   assert.equal(byId(win, "run-token").hidden, true);
 });
 
@@ -172,8 +159,11 @@ test("a cut list shows its notice and reveals the whole file", async () => {
 
 test("a film resolve refused for another reason shows no token lines", async () => {
   const answers = defaultAnswers({
-    "token-status": () =>
-      envelope({ present: true, mode_ok: true, reason: null }),
+    "secret-status": () => ({
+      id: "tmdb-token",
+      configured: true,
+      mode_ok: true,
+    }),
     "run-resolve": () =>
       envelope(
         { exit: 2, outcome: "refused" },
@@ -184,7 +174,7 @@ test("a film resolve refused for another reason shows no token lines", async () 
   const { win, posted } = await showStage(answers, "resolve-film");
   byId(win, "run-start").click();
   await settle();
-  assert.equal(actions(posted).filter((a) => a === "token-status").length, 1);
+  assert.equal(actions(posted).filter((a) => a === "secret-status").length, 1);
   assert.equal(byId(win, "run-token").hidden, true);
   assert.match(byId(win, "run-refusal").textContent, /unknown key 'x'/);
 });

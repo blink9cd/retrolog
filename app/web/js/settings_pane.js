@@ -3,14 +3,22 @@
 //
 // Settings runs in its own window (`index.html#settings`) opened from the
 // shell's Settings menu item or from the setup notice's Open Settings button
-// (with an optional jump target, "lists" or "token"), and stays usable even
-// when no project is open: the App section still shows the TMDb token file's
-// status (judged by `stat` alone, never read), while This project shows a
-// prompt and disables its controls, and Config files disables its Open in
-// Editor and Show in Finder buttons.
+// (with an optional jump target, "lists", "excludes", or "token"), and stays usable even
+// when no project is open: the App section checks the TMDb token via the
+// shell's native `secret-status` action and opens the native secure sheet via
+// `open-secret-sheet` (secret values never enter JS or HTML), while Config
+// files offers guided form editing for `rules.toml` and `export.toml`.
+import { mountConfigEditor } from "./config_editor.js";
 import { warningNotice } from "./notice.js";
 import { inFolder } from "./reveal_line.js";
-import { CHMOD_LINE, SETUP_LINES } from "./token_setup.js";
+import {
+  buildPipelineFields,
+  fillPipelineForm,
+  readPipelineForm,
+} from "./settings_pipeline.js";
+
+/** The manifest-declared secret id for the TMDb token. */
+export const TMDB_SECRET_ID = "tmdb-token";
 
 /** The three project config files shown in Settings -> Config files. */
 export const CONFIG_FILES = Object.freeze([
@@ -18,6 +26,9 @@ export const CONFIG_FILES = Object.freeze([
   "overrides.toml",
   "export.toml",
 ]);
+
+/** Config files that support the guided form editor. */
+const GUIDED_CONFIGS = new Set(["rules.toml", "overrides.toml", "export.toml"]);
 
 /** Note shown on a config file row whose file has not been created yet. */
 export const NOT_CREATED_YET = "Not created yet.";
@@ -29,39 +40,55 @@ export const OVERRIDES_NOT_CREATED_YET =
 /**
  * @typedef {{schema: number, lists: string | null, excludes: string[],
  *   [key: string]: unknown}} Project
- * @typedef {{present: boolean, mode_ok: boolean, reason: string | null}} TokenStatus
- * @typedef {"lists" | "token"} FocusTarget
+ * @typedef {{configured: boolean, mode_ok: boolean}} TokenStatus
+ * @typedef {"lists" | "excludes" | "token" | "overrides" | "config"} FocusTarget
  * @typedef {{
  *   ask: (action: string, request: object) => Promise<any>,
  *   folder: () => string | null,
  *   project: () => Project | null,
  *   inputs: () => Record<string, string | null> | undefined,
- *   saveProject: (project: Project) => Promise<void>,
- *   copy: (text: string, done: string) => Promise<void>,
+ *   saveProject: (project: Project, options?: { submittedExcludes?: string }) => Promise<void>,
  *   onToken: (token: TokenStatus) => void,
+ *   onConfigSaved?: (name: string, inputs: Record<string, string | null>) => void,
  * }} SettingsDeps
  */
 
 /**
- * What the pane says about the token file, and the lines it offers to copy.
+ * Normalize a `secret-status` or `open-secret-sheet` reply into a `TokenStatus`.
+ * @param {any} reply
+ * @returns {TokenStatus}
+ */
+export function tokenFromSecret(reply) {
+  return {
+    configured: Boolean(reply?.configured),
+    mode_ok: Boolean(reply?.mode_ok),
+  };
+}
+
+/**
+ * What the pane says about the TMDb token and the button label for its sheet.
  * @param {TokenStatus} token
- * @returns {{status: string, lines: readonly string[]}}
+ * @returns {{status: string, buttonLabel: string}}
  */
 export function tokenText(token) {
-  if (token.present && token.mode_ok) {
-    return { status: "The TMDb token file is in place.", lines: [] };
+  if (token.configured && token.mode_ok) {
+    return {
+      status: "The TMDb token is configured.",
+      buttonLabel: "Update or remove TMDb token…",
+    };
   }
-  if (token.present) {
-    const status = `The TMDb token file is there, but resolve refuses it: ${token.reason}`;
-    return { status, lines: [CHMOD_LINE] };
+  if (token.configured) {
+    return {
+      status:
+        "The TMDb token file is present, but its permissions need fixing.",
+      buttonLabel: "Fix TMDb token…",
+    };
   }
-  if (token.reason) {
-    const status = `The TMDb token file could not be checked: ${token.reason}`;
-    return { status, lines: [] };
-  }
-  const status =
-    "No TMDb token file: resolve's film run needs one, and books run without it. Set it up once:";
-  return { status, lines: SETUP_LINES };
+  return {
+    status:
+      "No TMDb token configured. Resolve films needs one; books run without it.",
+    buttonLabel: "Set TMDb token…",
+  };
 }
 
 /**
@@ -81,7 +108,7 @@ export function parseExcludes(text) {
  * @returns {token is TokenStatus}
  */
 function tokenNeedsAttention(token) {
-  return token !== null && (!token.present || !token.mode_ok);
+  return token !== null && (!token.configured || !token.mode_ok);
 }
 
 /**
@@ -106,7 +133,7 @@ export function settingsNotice(project, token, openSettings) {
     };
   }
   if (tokenNeedsAttention(token)) {
-    const missing = !token.present && !token.reason;
+    const missing = !token.configured;
     const headline = missing
       ? "TMDb token isn't set. Set it up in Settings."
       : "TMDb token needs attention. Check it in Settings.";
@@ -136,7 +163,7 @@ export function runBlockReason(stage, project, token) {
       : "Set the lists folder in Settings before running.";
   }
   if (stage === "resolve-film" && tokenNeedsAttention(token)) {
-    return !token.present && !token.reason
+    return !token.configured
       ? "Set up the TMDb token in Settings before running."
       : "Check the TMDb token in Settings before running.";
   }
@@ -161,6 +188,16 @@ function buildConfigRow(doc, file) {
   note.hidden = true;
   const actions = doc.createElement("div");
   actions.className = "config-file-actions";
+  /** @type {HTMLButtonElement | null} */
+  let edit = null;
+  if (GUIDED_CONFIGS.has(file)) {
+    edit = doc.createElement("button");
+    edit.type = "button";
+    edit.id = `config-${key}-edit`;
+    edit.textContent = "Edit…";
+    edit.disabled = true;
+    actions.append(edit);
+  }
   const open = doc.createElement("button");
   open.type = "button";
   open.id = `config-${key}-open`;
@@ -173,7 +210,7 @@ function buildConfigRow(doc, file) {
   reveal.disabled = true;
   actions.append(open, reveal);
   li.append(name, note, actions);
-  return { li, note, open, reveal };
+  return { li, note, edit, open, reveal };
 }
 
 /**
@@ -183,7 +220,7 @@ function buildConfigRow(doc, file) {
  * @param {SettingsDeps} deps
  */
 export function mountSettingsPane(doc, els, deps) {
-  /** @type {Record<string, {note: HTMLElement, open: HTMLButtonElement, reveal: HTMLButtonElement}>} */
+  /** @type {Record<string, {note: HTMLElement, edit: HTMLButtonElement | null, open: HTMLButtonElement, reveal: HTMLButtonElement}>} */
   const fileRows = {};
   const listItems = CONFIG_FILES.map((file) => {
     const row = buildConfigRow(doc, file);
@@ -192,11 +229,23 @@ export function mountSettingsPane(doc, els, deps) {
   });
   els.configFiles.replaceChildren(...listItems);
 
+  const editor = mountConfigEditor(doc, els.configEditorBox, {
+    ask: deps.ask,
+    folder: deps.folder,
+    onSaved: (name, inputs) => deps.onConfigSaved?.(name, inputs),
+  });
+  const pipeline = els.pipelineForm
+    ? buildPipelineFields(doc, els.pipelineForm)
+    : null;
+
   function renderProjectButtons(/** @type {boolean} */ hasProject) {
     els.reveal.disabled = !hasProject;
     els.chooseLists.disabled = !hasProject;
     els.excludes.disabled = !hasProject;
     els.saveExcludes.disabled = !hasProject;
+    if (pipeline !== null) {
+      pipeline.save.disabled = !hasProject;
+    }
   }
 
   function renderFiles(/** @type {boolean} */ hasProject) {
@@ -211,6 +260,9 @@ export function mountSettingsPane(doc, els, deps) {
           : NOT_CREATED_YET
         : "";
       row.note.hidden = !missing;
+      if (row.edit !== null) {
+        row.edit.disabled = !hasProject;
+      }
       row.open.disabled = disabled;
       row.reveal.disabled = disabled;
     }
@@ -225,54 +277,90 @@ export function mountSettingsPane(doc, els, deps) {
     if (hasProject) {
       els.folder.textContent = folder;
       els.lists.textContent = project.lists ?? "Not chosen yet";
+      if (pipeline !== null) {
+        fillPipelineForm(pipeline, project);
+      }
     }
     renderProjectButtons(hasProject);
     renderFiles(hasProject);
   }
 
+  /** @type {string | null} */
+  let shownFolder = null;
+  let savedExcludes = "";
+
   /**
    * Populate the project fields for an opened or saved project.
    * @param {string} folder
    * @param {Project} project
+   * @param {{ force?: boolean }} [options]
    */
-  function show(folder, project) {
+  function show(folder, project, { force = false } = {}) {
     els.folder.textContent = folder;
     els.lists.textContent = project.lists ?? "Not chosen yet";
-    els.excludes.value = project.excludes.join("\n");
+    const nextExcludes = project.excludes.join("\n");
+    if (
+      folder !== shownFolder ||
+      force ||
+      els.excludes.value === savedExcludes
+    ) {
+      els.excludes.value = nextExcludes;
+    }
+    shownFolder = folder;
+    savedExcludes = nextExcludes;
     render();
   }
 
   /** @param {TokenStatus} token */
   function showToken(token) {
-    const { status, lines } = tokenText(token);
+    const { status, buttonLabel } = tokenText(token);
     els.tokenStatus.textContent = status;
-    els.tokenLines.textContent = lines.join("\n");
-    els.tokenSetup.hidden = lines.length === 0;
+    els.tokenConfigure.textContent = buttonLabel;
   }
 
   /**
-   * Ask for the token file's status and show it, unless `current()` says the
-   * request was overtaken.
+   * Ask the shell for the TMDb token's status via `secret-status` and show it,
+   * unless `current()` says the request was overtaken.
    * @param {() => boolean} current
    */
   async function refreshToken(current) {
-    const reply = await deps.ask("token-status", {});
+    const reply = await deps.ask("secret-status", { id: TMDB_SECRET_ID });
     if (reply !== null && current()) {
-      showToken(reply.result);
-      deps.onToken(reply.result);
+      const token = tokenFromSecret(reply);
+      showToken(token);
+      deps.onToken(token);
+    }
+  }
+
+  /** Open the native secure sheet to set, update, or remove the TMDb token. */
+  async function configureToken() {
+    const reply = await deps.ask("open-secret-sheet", { id: TMDB_SECRET_ID });
+    if (reply !== null) {
+      const token = tokenFromSecret(reply);
+      showToken(token);
+      deps.onToken(token);
     }
   }
 
   /**
-   * Focus and scroll to the requested Settings target ("lists", "token", or the heading).
+   * Focus and scroll to the requested Settings target ("lists", "excludes", "token", or the heading).
    * @param {FocusTarget | null} [target]
    */
-  function focusTarget(target) {
+  async function focusTarget(target) {
     let control = els.heading;
     if (target === "lists") {
       control = els.chooseLists;
+    } else if (target === "excludes") {
+      control = els.excludes;
     } else if (target === "token") {
-      control = els.tokenSetup.hidden ? els.tokenHeading : els.tokenCopy;
+      control = els.tokenConfigure;
+    } else if (target === "overrides") {
+      control = fileRows["overrides.toml"].edit ?? els.heading;
+      if (deps.folder() !== null) {
+        await editor.open("overrides");
+      }
+    } else if (target === "config") {
+      control = fileRows["rules.toml"].edit ?? els.heading;
     }
     control.focus();
     if (typeof control.scrollIntoView === "function") {
@@ -280,11 +368,15 @@ export function mountSettingsPane(doc, els, deps) {
     }
   }
 
-  /** Save the open project with `changes`; nothing when none is open. */
-  async function saveWith(changes) {
+  /**
+   * Save the open project with `changes`; nothing when none is open.
+   * @param {Partial<Project>} changes
+   * @param {{ submittedExcludes?: string }} [options]
+   */
+  async function saveWith(changes, options) {
     const project = deps.project();
     if (project !== null) {
-      await deps.saveProject({ ...project, ...changes });
+      await deps.saveProject({ ...project, ...changes }, options);
     }
   }
 
@@ -312,19 +404,45 @@ export function mountSettingsPane(doc, els, deps) {
 
   els.reveal.addEventListener("click", () => askProjectPath("reveal"));
   els.chooseLists.addEventListener("click", chooseLists);
-  els.saveExcludes.addEventListener("click", () =>
-    saveWith({ excludes: parseExcludes(els.excludes.value) }),
-  );
-  els.tokenCopy.addEventListener("click", () =>
-    deps.copy(els.tokenLines.textContent, "Copied the setup lines."),
-  );
+  els.saveExcludes.addEventListener("click", () => {
+    const submittedExcludes = els.excludes.value;
+    return saveWith(
+      { excludes: parseExcludes(submittedExcludes) },
+      { submittedExcludes },
+    );
+  });
+  els.tokenConfigure.addEventListener("click", configureToken);
+  pipeline?.save.addEventListener("click", async () => {
+    const project = deps.project();
+    if (project === null) {
+      return;
+    }
+    try {
+      const next = readPipelineForm(pipeline, project);
+      pipeline.error.textContent = "";
+      pipeline.error.hidden = true;
+      await deps.saveProject(next);
+    } catch (err) {
+      pipeline.error.textContent = /** @type {Error} */ (err).message;
+      pipeline.error.hidden = false;
+    }
+  });
   for (const file of CONFIG_FILES) {
     const row = fileRows[file];
+    if (row.edit !== null) {
+      const configName = /** @type {"rules" | "overrides" | "export"} */ (
+        file.replace(".toml", "")
+      );
+      row.edit.addEventListener("click", () => editor.open(configName));
+    }
     row.open.addEventListener("click", () => askProjectPath("open-file", file));
     row.reveal.addEventListener("click", () => askProjectPath("reveal", file));
   }
 
   function reset() {
+    shownFolder = null;
+    savedExcludes = "";
+    editor.close();
     els.folder.textContent = "";
     els.lists.textContent = "";
     els.excludes.value = "";
@@ -337,7 +455,9 @@ export function mountSettingsPane(doc, els, deps) {
     render,
     showToken,
     refreshToken,
+    configureToken,
     focusTarget,
+    editor,
     reset,
   };
 }

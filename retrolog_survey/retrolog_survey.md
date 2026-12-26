@@ -32,7 +32,7 @@ python retrolog_survey.py --path path/to/lists --out path/to/reports
 | `--max-file-mb` | no | `50` | Per-file size limit (text bytes, .doc file size or Word uncompressed size). |
 | `--timeout` | no | `120` | Seconds per converter or git call. |
 
-Prerequisites: Python 3.12 or later with `python-docx`. Converting `.doc` files needs
+Prerequisites: Python 3.12 or later with `python-docx` and `lxml`. Converting `.doc` files needs
 macOS, whose built-in `textutil` does it; LibreOffice is optional. Text and `.docx`
 files need neither. Run order: this survey first; read `report.md`, write the rules
 file, then run `retrolog_parse`.

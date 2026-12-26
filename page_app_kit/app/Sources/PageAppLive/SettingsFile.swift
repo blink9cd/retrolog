@@ -8,18 +8,18 @@ import Foundation
 import PageAppCore
 
 /// The settings this process runs from, or why it may not run.
-enum SettingsFile {
+public enum SettingsFile {
   /// Whether this is a release build, the one the install signs. SwiftPM defines `DEBUG`
   /// in its debug configuration only, and the install builds `-c release`.
   #if DEBUG
-    static let isRelease = false
+    public static let isRelease = false
   #else
-    static let isRelease = true
+    public static let isRelease = true
   #endif
 
   /// The bundle's settings, admitted only when a release build's own signature seals them
   /// and its page (``CodeSeal``).
-  static func load() -> Result<AppSettings, SettingsTrust.Refusal> {
+  public static func load() -> Result<AppSettings, SettingsTrust.Refusal> {
     let bundled = Bundle.main.url(
       forResource: SettingsTrust.resourceName, withExtension: nil)?.path
     let seal = isRelease ? bundled.map { CodeSeal.ofSelf(resource: $0) } ?? .unchecked : .unchecked
@@ -29,7 +29,7 @@ enum SettingsFile {
   /// The settings in the file ``SettingsTrust/choose(isRelease:seal:bundled:)`` picks, read
   /// once, and admitted from those bytes alone (``SettingsTrust/admit(_:digest:isRelease:seal:)``),
   /// so a file renamed into the bundle after the signature check is refused.
-  static func load(
+  public static func load(
     bundled: String?, isRelease: Bool, seal: SettingsTrust.Seal
   ) -> Result<AppSettings, SettingsTrust.Refusal> {
     switch SettingsTrust.choose(isRelease: isRelease, seal: seal, bundled: bundled) {

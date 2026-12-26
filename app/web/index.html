@@ -16,6 +16,7 @@
     <link rel="icon" href="data:," />
     <link rel="stylesheet" href="css/app.css" />
     <link rel="stylesheet" href="css/frame.css" />
+    <link rel="stylesheet" href="css/parity.css" />
     <script defer src="vendor/review_storage.js"></script>
     <script defer src="vendor/review_view.js"></script>
     <script defer src="vendor/review.js"></script>
@@ -72,8 +73,15 @@
     </div>
     <div id="problem" class="problem" role="alert" hidden>
       <p id="problem-text"></p>
+      <div id="problem-actions" class="button-row" hidden></div>
       <button type="button" id="problem-dismiss">Dismiss</button>
     </div>
+    <section
+      id="doctor-panel"
+      class="doctor-panel"
+      aria-label="Preflight / Doctor"
+      hidden
+    ></section>
     <section
       id="empty-prompt"
       class="empty-prompt"
@@ -121,29 +129,29 @@
           id="project-excludes"
           class="excludes"
           rows="3"
+          aria-describedby="excludes-hint"
           spellcheck="false"
           disabled
         ></textarea>
+        <p id="excludes-hint" class="hint">
+          A pattern matches a file’s whole path from the lists folder, such as
+          <code>*/music*.docx</code>.
+        </p>
         <button type="button" id="excludes-save" disabled>Save excludes</button>
+        <details id="pipeline-settings-box" class="pipeline-details">
+          <summary>Pipeline settings</summary>
+          <div id="pipeline-settings-form"></div>
+        </details>
       </div>
       <h3>App</h3>
       <h4 id="token-heading" tabindex="-1">TMDb token</h4>
       <p id="token-status"></p>
-      <div id="token-setup" hidden>
-        <p class="hint">
-          Run these in Terminal. The token is typed at a hidden prompt, so it
-          never reaches the command line, the shell history, or this app.
-        </p>
-        <pre
-          id="token-lines"
-          class="code-block"
-          tabindex="0"
-          aria-labelledby="token-heading"
-        ></pre>
-        <button type="button" id="token-copy">Copy setup lines</button>
+      <div class="button-row">
+        <button type="button" id="token-configure">Set TMDb token…</button>
       </div>
       <h3>Config files</h3>
       <ul id="config-files" class="config-files"></ul>
+      <div id="config-editor" class="config-editor" hidden></div>
     </section>
     <div id="workspace" class="workspace" inert hidden>
       <nav class="stages" aria-label="Stages">
@@ -196,12 +204,14 @@
           <li>
             <button type="button" id="nav-review-film" data-review="film">
               <span class="stage-name">Review films</span>
+              <span class="state-dot" aria-hidden="true"></span>
               <span class="stage-counts"></span>
             </button>
           </li>
           <li>
             <button type="button" id="nav-review-book" data-review="book">
               <span class="stage-name">Review books</span>
+              <span class="state-dot" aria-hidden="true"></span>
               <span class="stage-counts"></span>
             </button>
           </li>
@@ -243,7 +253,13 @@
             <span id="run-elapsed" class="elapsed"></span>
             <button type="button" id="run-copy">Copy command</button>
           </div>
-          <p id="run-blocked" class="message"></p>
+          <div id="run-resolve-options" class="button-row" hidden></div>
+          <div class="inline-blocked">
+            <p id="run-blocked" class="message"></p>
+            <button type="button" id="run-blocked-settings" hidden>
+              Open Settings…
+            </button>
+          </div>
           <p id="run-refusal" class="message refusal"></p>
           <div id="run-toml-error" class="toml-error-box" hidden>
             <p id="run-toml-error-headline" class="refusal"></p>
@@ -259,14 +275,11 @@
           </div>
           <div id="run-token" class="token-box" hidden>
             <p id="run-token-status"></p>
-            <pre
-              id="run-token-lines"
-              class="code-block"
-              tabindex="0"
-              aria-labelledby="run-token-status"
-            ></pre>
-            <button type="button" id="run-token-copy">Copy setup lines</button>
+            <button type="button" id="run-token-configure">
+              Set TMDb token…
+            </button>
           </div>
+          <div id="run-exclude" class="exclude-box" hidden></div>
           <div id="run-cut" class="reveal-line" hidden>
             <p id="run-cut-text"></p>
             <button type="button" id="run-cut-reveal">Show in Finder</button>
@@ -300,23 +313,16 @@
         <section id="view-review" aria-labelledby="review-heading" hidden>
           <h2 id="review-heading">Review films</h2>
           <p id="review-status" class="message" aria-live="polite"></p>
-          <div id="review-page" class="reveal-line" hidden>
-            <p id="review-page-text"></p>
-            <code id="review-page-command" class="command-text"></code>
-            <button type="button" id="review-page-copy" hidden>
-              Copy command
-            </button>
-            <button type="button" id="review-page-reveal">
-              Show in Finder
-            </button>
-          </div>
+          <div id="review-page" class="reveal-line" hidden></div>
+          <div id="review-toml-error" class="toml-error-box" hidden></div>
           <!-- Review mount draws into this host using these ids. -->
+          <div id="review-pagination" class="button-row" hidden></div>
           <div id="review-host" hidden>
             <p id="progress" class="hint" aria-live="polite"></p>
             <p id="not-shown" class="hint" hidden>
-              Not shown here: <span id="not-shown-counts"></span>. Fix the
-              errors by editing overrides.toml by hand, as the review's
-              review.md describes; applied overrides need nothing.
+              Not shown here: <span id="not-shown-counts"></span>. Inspect
+              review.md or edit overrides.toml in Settings to fix errors;
+              applied overrides need nothing.
             </p>
             <div class="button-row">
               <label class="toggle">
@@ -413,26 +419,8 @@
             tabindex="0"
             aria-labelledby="export-report-heading"
           ></pre>
-          <div id="export-tools" class="tool-lines">
-            <h3>Before the import: probe (optional)</h3>
-            <p class="hint">
-              Probe asks Letterboxd about each film in the round, to find the
-              ones it does not have. Letterboxd's terms of use forbid automated
-              access to the site without its permission, so whether to run it is
-              your decision; this app never runs it.
-            </p>
-            <button type="button" id="probe-copy">Copy probe command</button>
-            <h3>After the import: restore</h3>
-            <p class="hint">
-              Restore rebuilds the diary entries you deleted before importing,
-              so they top the activity feed again. Choose the account export you
-              kept from before the deletion; this app never runs it.
-            </p>
-            <button type="button" id="restore-copy">
-              Copy restore command
-            </button>
-            <code id="tools-command" class="command-text"></code>
-          </div>
+          <div id="export-tools" class="tool-lines"></div>
+          <div id="export-tools-extra"></div>
           <h3 id="handover-heading">Handover</h3>
           <p class="hint">
             The round's files are held: the only way to them from here is the
@@ -467,6 +455,7 @@
             </button>
           </div>
           <p id="handover-result" class="message" aria-live="polite"></p>
+          <div id="handover-recovery" class="button-row" hidden></div>
           <div id="fresh" hidden>
             <h3>Confirm against a fresh account export</h3>
             <p class="hint">

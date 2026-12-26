@@ -51,7 +51,7 @@ class TestChildProcess(fx.FolderCase):
             capture_output=True,
             text=True,
             encoding="utf-8",
-            env={**os.environ, "HOME": str(self.home)},
+            env={**os.environ, "HOME": str(self.home), "USERPROFILE": str(self.home)},
             cwd=self.root,
             timeout=_TIMEOUT,
             check=False,
@@ -80,12 +80,11 @@ class TestChildProcess(fx.FolderCase):
         self.assertEqual(json.loads(run.stdout)["exit"], 2)
         self.assertFalse((repo / "p").exists())
 
-    def test_token_status_under_an_empty_home(self) -> None:
-        run = self._run("token-status", {})
-        self.assertEqual(
-            json.loads(run.stdout)["result"],
-            {"present": False, "mode_ok": False, "reason": None},
-        )
+    def test_doctor_under_an_empty_home(self) -> None:
+        run = self._run("doctor", {})
+        self.assertEqual(run.returncode, 0)
+        by_id = {c["id"]: c for c in json.loads(run.stdout)["result"]["checks"]}
+        self.assertEqual(by_id["token"]["status"], "warn")
 
     def test_a_bad_request_is_exit_two_and_one_stderr_line(self) -> None:
         run = self._run("open-project", {"folder": "relative"})
@@ -112,7 +111,7 @@ class TestChildProcess(fx.FolderCase):
     def test_nothing_is_written_to_home(self) -> None:
         folder = self.sample_project()
         self._run("save-project", {"folder": str(folder), "project": {"schema": 1}})
-        self._run("token-status", {})
+        self._run("doctor", {})
         self.assertEqual(list(self.home.iterdir()), [])
 
 

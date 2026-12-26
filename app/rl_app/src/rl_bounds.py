@@ -27,6 +27,13 @@ REPORT_BUDGET = 128 * 1024
 #: The one large field a run's result carries (report.md, the review items), encoded.
 FIELD_BUDGET = 384 * 1024
 
+#: Export splits `FIELD_BUDGET` between its file list and its bounded review preview.
+EXPORT_FILES_BUDGET = 320 * 1024
+EXPORT_REVIEW_BUDGET = FIELD_BUDGET - EXPORT_FILES_BUDGET
+
+#: The shell's `sync-window` state limit (`NativeRequest.maxSyncWindowBytes` in page_app_kit).
+SYNC_WINDOW_BUDGET = 262_144
+
 #: The review pane's data, encoded; a review past it is refused, never cut.
 REVIEW_BUDGET = 512 * 1024
 
@@ -68,7 +75,7 @@ REASON_CUT_NOTE = " [cut to fit the app's reply]"
 #: The line a cut report ends with, so the page and the reader see it was cut.
 REPORT_CUT_NOTE = (
     "\n[the report was cut here to fit the app's reply; "
-    "run the command line in a terminal to see all of it]\n"
+    "see the saved output file in the project folder for the full details]\n"
 )
 
 

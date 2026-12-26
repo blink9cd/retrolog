@@ -47,6 +47,7 @@ SOURCE_DIRS = (
     TOOLS / "retrolog_export" / "src",
     TOOLS / "retrolog_survey" / "src",
     TOOLS / "retrolog_review" / "src",
+    TOOLS / "retrolog_probe" / "src",
     TOOLS / "retrolog_resolve",
 )
 

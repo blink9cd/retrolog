@@ -10,7 +10,18 @@
   "root": "..",
   "menu_items": [],
   "settings_menu": true,
-  "open_file_extensions": [".toml"],
+  "open_file_extensions": [".toml", ".md", ".html"],
+  "secrets": [
+    {
+      "id": "tmdb-token",
+      "label": "TMDb API read access token",
+      "help": "Stored locally at ~/.config/retrolog/tmdb.env (owner-readable only) for Resolve films.",
+      "target": "~/.config/retrolog/tmdb.env",
+      "env_key": "RETROLOG_TMDB_TOKEN",
+      "mode": "0600"
+    }
+  ],
+  "doctor_action": "doctor",
   "web_extra": {
     "vendor/review_storage.js": "../retrolog_review/page/review_storage.js",
     "vendor/review_view.js": "../retrolog_review/page/review_view.js",
@@ -37,8 +48,18 @@
       "timeout_seconds": 30,
       "cancelable": false
     },
-    "token-status": {
-      "command": ["{python}", "-I", "./rl_app/rl_app.py", "--action", "token-status", "--request", "{request}"],
+    "read-config": {
+      "command": ["{python}", "-I", "./rl_app/rl_app.py", "--action", "read-config", "--request", "{request}"],
+      "timeout_seconds": 30,
+      "cancelable": false
+    },
+    "save-config": {
+      "command": ["{python}", "-I", "./rl_app/rl_app.py", "--action", "save-config", "--request", "{request}"],
+      "timeout_seconds": 30,
+      "cancelable": false
+    },
+    "doctor": {
+      "command": ["{python}", "-I", "./rl_app/rl_app.py", "--action", "doctor", "--request", "{request}"],
       "timeout_seconds": 30,
       "cancelable": false
     },
@@ -71,6 +92,31 @@
       "command": ["{python}", "-I", "./rl_app/rl_app.py", "--action", "run-export", "--request", "{request}"],
       "timeout_seconds": 300,
       "cancelable": true
+    },
+    "read-export-review": {
+      "command": ["{python}", "-I", "./rl_app/rl_app.py", "--action", "read-export-review", "--request", "{request}"],
+      "timeout_seconds": 30,
+      "cancelable": false
+    },
+    "run-restore": {
+      "command": ["{python}", "-I", "./rl_app/rl_app.py", "--action", "run-restore", "--request", "{request}"],
+      "timeout_seconds": 300,
+      "cancelable": true
+    },
+    "run-probe": {
+      "command": ["{python}", "-I", "./rl_app/rl_app.py", "--action", "run-probe", "--request", "{request}"],
+      "timeout_seconds": 3600,
+      "cancelable": true
+    },
+    "run-review-page": {
+      "command": ["{python}", "-I", "./rl_app/rl_app.py", "--action", "run-review-page", "--request", "{request}"],
+      "timeout_seconds": 300,
+      "cancelable": true
+    },
+    "recover-project": {
+      "command": ["{python}", "-I", "./rl_app/rl_app.py", "--action", "recover-project", "--request", "{request}"],
+      "timeout_seconds": 30,
+      "cancelable": false
     },
     "review-load": {
       "command": ["{python}", "-I", "./rl_app/rl_app.py", "--action", "review-load", "--request", "{request}"],

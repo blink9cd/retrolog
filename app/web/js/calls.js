@@ -18,6 +18,8 @@ export const NATIVE_ACTIONS = Object.freeze([
   "open-recent",
   "open-settings",
   "sync-window",
+  "open-secret-sheet",
+  "secret-status",
   "cancel",
   "confirm",
 ]);

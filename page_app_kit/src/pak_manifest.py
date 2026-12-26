@@ -8,9 +8,9 @@ it into the ``page-app.json`` the Swift app reads (`baked_settings`). The Swift 
 the same things on its side; this loader refuses them first, so an install never builds an
 app that would refuse its own settings.
 
-The five optional client keys, ``root``, ``menu_items``, ``web_extra``, ``settings_menu``,
-and ``open_file_extensions``, are read by `pak_manifest_extra`, which also holds the error
-and shape checks both modules share.
+The optional client keys ``root``, ``menu_items``, ``web_extra``, ``settings_menu``, and
+``open_file_extensions`` are read by `pak_manifest_extra`, and ``secrets`` and
+``doctor_action`` by `pak_manifest_secrets`.
 
 Entry point assumptions: imported with this folder on ``sys.path``; reads no environment,
 and touches the file system only to read the manifest and to check that each path it
@@ -20,7 +20,6 @@ names (relative to the manifest's folder) exists inside that folder, or for a
 
 from __future__ import annotations
 
-import json
 import math
 import os
 import re
@@ -30,11 +29,13 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import Final
 
+from pak_homebrew import validate_homebrew
 from pak_manifest_extra import (
     DEFAULT_ROOT,
     ManifestError,
     MenuItem,
     check_keys,
+    decode_json,
     json_object,
     nonempty_string,
     parse_menu_items,
@@ -42,6 +43,13 @@ from pak_manifest_extra import (
     parse_root,
     parse_settings_menu,
     parse_web_extra,
+)
+from pak_manifest_secrets import (
+    SecretSpec,
+    baked_secrets,
+    describe_secrets,
+    parse_doctor_action,
+    parse_secrets,
 )
 
 __all__ = [
@@ -55,6 +63,7 @@ __all__ = [
     "Manifest",
     "ManifestError",
     "MenuItem",
+    "SecretSpec",
     "baked_settings",
     "describe",
     "load_manifest",
@@ -79,6 +88,8 @@ NATIVE_ACTIONS: Final = (
     "open-file",
     "open-settings",
     "sync-window",
+    "open-secret-sheet",
+    "secret-status",
 )
 #: The prefix of every page app's bundle id; the manifest's name follows it.
 BUNDLE_ID_PREFIX: Final = "local.pageappkit."
@@ -129,6 +140,8 @@ _OPTIONAL_KEYS: Final = frozenset(
         "web_extra",
         "settings_menu",
         "open_file_extensions",
+        "secrets",
+        "doctor_action",
     }
 )
 _DOCUMENT_KEYS: Final = frozenset({"kind", "new_title"})
@@ -179,6 +192,10 @@ class Manifest:
     settings_menu: bool = False
     #: Lowercase extensions the ``open-file`` native action may open.
     open_file_extensions: tuple[str, ...] = ()
+    #: Declared secrets collected via the native secure sheet.
+    secrets: tuple[SecretSpec, ...] = ()
+    #: Optional declared action exposed as ``Preflight / Doctor…`` in the app menu.
+    doctor_action: str | None = None
 
     @property
     def bundle_id(self) -> str:
@@ -202,34 +219,7 @@ def load_manifest(path: Path) -> Manifest:
         ) from None
     if len(raw) > MAX_MANIFEST_BYTES:
         raise ManifestError(f"the manifest is larger than {MAX_MANIFEST_BYTES} bytes")
-    return parse_manifest(_decode(raw), path.resolve().parent)
-
-
-def _decode(raw: bytes) -> object:
-    """*raw* as one JSON value: strict UTF-8, no NaN or Infinity, no key twice."""
-    try:
-        return json.loads(
-            raw.decode("utf-8"),
-            object_pairs_hook=_unique_keys,
-            parse_constant=_refuse_constant,
-        )
-    except (UnicodeDecodeError, json.JSONDecodeError) as error:
-        raise ManifestError(f"the manifest is not JSON: {error}") from None
-
-
-def _unique_keys(pairs: list[tuple[str, object]]) -> dict[str, object]:
-    """A JSON object's pairs as a dict; ManifestError for a key given twice."""
-    found: dict[str, object] = {}
-    for key, value in pairs:
-        if key in found:
-            raise ManifestError(f"the manifest gives the key {key!r} twice")
-        found[key] = value
-    return found
-
-
-def _refuse_constant(constant: str) -> object:
-    """The JSON decoder's hook for NaN and Infinity, which are not JSON."""
-    raise ManifestError(f"the manifest is not JSON: {constant} is not a number")
+    return parse_manifest(decode_json(raw), path.resolve().parent)
 
 
 # fuzz-target
@@ -249,6 +239,7 @@ def parse_manifest(document: object, folder: Path) -> Manifest:
     web_include = _web_include(top["web_include"], web_root)
     document_kind, new_title = _document(top["document"])
     root = parse_root(top.get("root", DEFAULT_ROOT), folder)
+    actions = _actions(top["actions"], folder)
     return Manifest(
         name=_name(top["name"]),
         display_name=shown,
@@ -258,7 +249,7 @@ def parse_manifest(document: object, folder: Path) -> Manifest:
         web_include=web_include,
         document_kind=document_kind,
         new_title=new_title,
-        actions=_actions(top["actions"], folder),
+        actions=actions,
         folder=folder,
         root=root,
         python_floor=_floor(top.get("python_floor", list(DEFAULT_PYTHON_FLOOR))),
@@ -268,6 +259,8 @@ def parse_manifest(document: object, folder: Path) -> Manifest:
         open_file_extensions=parse_open_file_extensions(
             top.get("open_file_extensions", [])
         ),
+        secrets=parse_secrets(top.get("secrets", [])),
+        doctor_action=parse_doctor_action(top.get("doctor_action"), actions),
     )
 
 
@@ -432,24 +425,32 @@ def _command(value: object, folder: Path, where: str) -> tuple[str, ...]:
     return parts
 
 
-def baked_settings(m: Manifest, python: Path) -> dict[str, object]:
-    """The page-app.json the Swift app reads; ./ parts resolved to absolute paths.
-
-    The keys are the Swift side's contract: ``name``, ``display_name``, ``python`` (the
-    interpreter, absolute but never resolved, since a virtual environment's interpreter
-    is a link that must stay one), ``actions``, each with ``command``,
-    ``timeout_seconds`` and ``cancelable``, ``menu_items``, each with ``item``, ``title``
-    and ``key`` (an empty list when the manifest adds none), ``settings_menu`` (false when
-    absent), and ``open_file_extensions`` (an empty list when absent). ``{python}`` and
-    ``{request}`` stay in each command; the app substitutes them at each run.
-    """
+def baked_settings(
+    m: Manifest,
+    python: Path | None = None,
+    *,
+    homebrew: Mapping[str, str] | None = None,
+) -> dict[str, object]:
+    """The page-app.json the Swift app reads; local or portable Homebrew mode."""
+    portable = validate_homebrew(homebrew) if homebrew is not None else None
+    runtime: dict[str, object]
+    if portable is not None:
+        runtime = {"homebrew": portable}
+    elif python is not None:
+        runtime = {"python": os.path.abspath(python)}
+    else:
+        raise ManifestError("baked_settings requires python or homebrew")
     return {
         "name": m.name,
         "display_name": m.display_name,
-        "python": os.path.abspath(python),
+        **runtime,
         "actions": {
             name: {
-                "command": [_baked_part(m.folder, part) for part in action.command],
+                "command": (
+                    list(action.command)
+                    if portable is not None
+                    else [_baked_part(m.folder, part) for part in action.command]
+                ),
                 "timeout_seconds": action.timeout_seconds,
                 "cancelable": action.cancelable,
             }
@@ -461,6 +462,8 @@ def baked_settings(m: Manifest, python: Path) -> dict[str, object]:
         ],
         "settings_menu": m.settings_menu,
         "open_file_extensions": list(m.open_file_extensions),
+        "secrets": baked_secrets(m.secrets),
+        "doctor_action": m.doctor_action,
     }
 
 
@@ -486,4 +489,5 @@ def describe(m: Manifest) -> list[str]:
     for name, action in m.actions.items():
         cancel = "cancelable" if action.cancelable else "not cancelable"
         lines.append(f"  {name}: timeout {action.timeout_seconds:g}s, {cancel}")
+    lines.extend(describe_secrets(m.secrets, m.doctor_action))
     return lines

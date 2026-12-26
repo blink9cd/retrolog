@@ -46,6 +46,7 @@ def envelope(
             "result": dict(result),
         },
         ensure_ascii=True,
+        allow_nan=False,
     )
 
 

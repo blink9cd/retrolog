@@ -120,7 +120,7 @@ class TestLoadAndSave(ReviewCase):
     def test_answers_too_large_for_a_reply_are_refused_and_never_loaded(
         self,
     ) -> None:
-        big = {"k": "\u00e9" * (rl_bounds.ANSWERS_BUDGET // 4)}
+        big = {"\u00e9" * (rl_bounds.ANSWERS_BUDGET // 4): {"skip": True}}
         reply = self.answer(
             "review-save",
             {"folder": str(self.folder), "medium": "film", "sha": _SHA, "answers": big},
@@ -272,6 +272,217 @@ class TestApply(ReviewCase):
         reply = self.apply(self.picks("picks.example.json"), medium="book")
         self.assertEqual(reply["exit"], 2)
         self.assertIn("run resolve", reply["report"])
+
+    def test_apply_from_saved_builds_picks_across_all_pages(self) -> None:
+        loaded = self.answer(
+            "review-load",
+            {"folder": str(self.folder), "medium": "film", "page": 1, "page_size": 1},
+        )
+        self.assertEqual(loaded["exit"], 0, loaded["report"])
+        entry0 = loaded["result"]["review"]["entries"][0]
+        key0 = "\u0000".join([entry0["medium"], entry0["title"], entry0["rows"][0]])
+        save1 = self.answer(
+            "review-save",
+            {
+                "folder": str(self.folder),
+                "medium": "film",
+                "sha": _SHA,
+                "answers": {key0: {"skip": True}},
+                "merge": True,
+            },
+        )
+        self.assertEqual(save1["exit"], 0, save1["report"])
+        # A cleared (None) answer on another entry must be skipped, not written as null.
+        loaded2 = self.answer(
+            "review-load",
+            {"folder": str(self.folder), "medium": "film", "page": 2, "page_size": 1},
+        )
+        entry1 = loaded2["result"]["review"]["entries"][0]
+        key1 = "\u0000".join([entry1["medium"], entry1["title"], entry1["rows"][0]])
+        save2 = self.answer(
+            "review-save",
+            {
+                "folder": str(self.folder),
+                "medium": "film",
+                "sha": _SHA,
+                "answers": {key1: None},
+                "merge": True,
+            },
+        )
+        self.assertEqual(save2["exit"], 0, save2["report"])
+        reply = self.answer(
+            "review-apply",
+            {"folder": str(self.folder), "medium": "film", "from_saved": True},
+        )
+        self.assertEqual(reply["exit"], 0, reply["report"])
+        self.assertGreaterEqual(reply["result"]["written"], 1)
+        self.assertTrue((self.folder / "overrides.toml").is_file())
+
+    def test_apply_requires_picks_or_from_saved(self) -> None:
+        reply = self.answer(
+            "review-apply", {"folder": str(self.folder), "medium": "film"}
+        )
+        self.assertEqual(reply["exit"], 2)
+        bad_flag = self.answer(
+            "review-apply",
+            {"folder": str(self.folder), "medium": "film", "from_saved": "yes"},
+        )
+        self.assertEqual(bad_flag["exit"], 2)
+
+
+class TestPagination(ReviewCase):
+    """In-app pagination slices large reviews and merges page answers cleanly."""
+
+    def test_paginates_entries_and_clamps_page_number(self) -> None:
+        full = self.answer(
+            "review-load", {"folder": str(self.folder), "medium": "film"}
+        )
+        total = len(full["result"]["review"]["entries"])
+        self.assertGreater(total, 1)
+        self.assertEqual(full["result"]["pagination"]["total_entries"], total)
+        self.assertEqual(full["result"]["pagination"]["page"], 1)
+
+        page1 = self.answer(
+            "review-load",
+            {"folder": str(self.folder), "medium": "film", "page": 1, "page_size": 1},
+        )
+        self.assertEqual(page1["exit"], 0)
+        self.assertEqual(len(page1["result"]["review"]["entries"]), 1)
+        self.assertEqual(
+            page1["result"]["pagination"],
+            {
+                "page": 1,
+                "page_size": 1,
+                "total_entries": total,
+                "total_pages": total,
+                "start": 1,
+                "end": 1,
+            },
+        )
+
+        # Page beyond total_pages clamps to the last page.
+        last = self.answer(
+            "review-load",
+            {"folder": str(self.folder), "medium": "film", "page": 999, "page_size": 1},
+        )
+        self.assertEqual(last["exit"], 0)
+        self.assertEqual(last["result"]["pagination"]["page"], total)
+
+    def test_merge_save_preserves_other_pages_and_scopes_loaded_answers(self) -> None:
+        p1 = self.answer(
+            "review-load",
+            {"folder": str(self.folder), "medium": "film", "page": 1, "page_size": 1},
+        )
+        p2 = self.answer(
+            "review-load",
+            {"folder": str(self.folder), "medium": "film", "page": 2, "page_size": 1},
+        )
+        e1 = p1["result"]["review"]["entries"][0]
+        e2 = p2["result"]["review"]["entries"][0]
+        k1 = "\u0000".join([e1["medium"], e1["title"], e1["rows"][0]])
+        k2 = "\u0000".join([e2["medium"], e2["title"], e2["rows"][0]])
+        self.answer(
+            "review-save",
+            {
+                "folder": str(self.folder),
+                "medium": "film",
+                "sha": _SHA,
+                "answers": {k1: {"skip": True}},
+                "merge": True,
+            },
+        )
+        self.answer(
+            "review-save",
+            {
+                "folder": str(self.folder),
+                "medium": "film",
+                "sha": _SHA,
+                "answers": {k2: {"unresolvable": True}},
+                "merge": True,
+            },
+        )
+        reloaded1 = self.answer(
+            "review-load",
+            {"folder": str(self.folder), "medium": "film", "page": 1, "page_size": 1},
+        )
+        self.assertEqual(reloaded1["result"]["answers"], {k1: {"skip": True}})
+        reloaded2 = self.answer(
+            "review-load",
+            {"folder": str(self.folder), "medium": "film", "page": 2, "page_size": 1},
+        )
+        self.assertEqual(reloaded2["result"]["answers"], {k2: {"unresolvable": True}})
+
+    def test_refuses_invalid_page_or_page_size_or_merge(self) -> None:
+        for extra in (
+            {"page": 0},
+            {"page": True},
+            {"page_size": 0},
+            {"page_size": 1000},
+            {"page_size": "50"},
+        ):
+            with self.subTest(extra=extra):
+                reply = self.answer(
+                    "review-load",
+                    {"folder": str(self.folder), "medium": "film", **extra},
+                )
+                self.assertEqual(reply["exit"], 2)
+        bad_merge = self.answer(
+            "review-save",
+            {
+                "folder": str(self.folder),
+                "medium": "film",
+                "sha": _SHA,
+                "answers": {},
+                "merge": "yes",
+            },
+        )
+        self.assertEqual(bad_merge["exit"], 2)
+
+    def test_tight_budget_partitions_all_entries_without_gaps(self) -> None:
+        full = self.answer(
+            "review-load", {"folder": str(self.folder), "medium": "film"}
+        )
+        all_entries = full["result"]["review"]["entries"]
+        self.assertGreater(len(all_entries), 1)
+        # Pick a budget large enough for any single entry, smaller than two entries.
+        base = {**full["result"]["review"], "entries": []}
+        tight = (
+            max(
+                rl_bounds.encoded_size({**base, "entries": [entry]})
+                for entry in all_entries
+            )
+            + 8
+        )
+        with mock.patch.object(rl_bounds, "REVIEW_BUDGET", tight):
+            first = self.answer(
+                "review-load",
+                {
+                    "folder": str(self.folder),
+                    "medium": "film",
+                    "page": 1,
+                    "page_size": 50,
+                },
+            )
+            self.assertEqual(first["exit"], 0, first["report"])
+            total_pages = first["result"]["pagination"]["total_pages"]
+            self.assertGreater(total_pages, 1)
+            seen = list(first["result"]["review"]["entries"])
+            for page_num in range(2, total_pages + 1):
+                nxt = self.answer(
+                    "review-load",
+                    {
+                        "folder": str(self.folder),
+                        "medium": "film",
+                        "page": page_num,
+                        "page_size": 50,
+                    },
+                )
+                self.assertEqual(nxt["exit"], 0, nxt["report"])
+                seen.extend(nxt["result"]["review"]["entries"])
+        self.assertEqual(seen, all_entries)
+        empty_block, empty_page = rl_review._paginate_block({"entries": []}, 1, 50)
+        self.assertEqual(empty_block["entries"], [])
+        self.assertEqual(empty_page["total_pages"], 1)
 
 
 if __name__ == "__main__":  # pragma: no cover - direct-invocation entry point

@@ -37,8 +37,10 @@ _MIN_GROUPED_TESTS_BY_FILE: dict[str, int] = {
     "test_pak_manifest.py": 42,
     "test_pak_manifest_extra.py": 32,
     "test_pak_manifest_paths.py": 16,
+    "test_pak_manifest_secrets.py": 15,
     "test_pak_manifest_settings.py": 11,
     "test_pak_native_drift.py": 9,
+    "test_pak_portable.py": 17,
     "test_pak_rename.py": 12,
     "test_pak_web.py": 5,
 }

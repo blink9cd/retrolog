@@ -6,7 +6,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "retrolog"
-version = "0.4.0"
+version = "0.5.0"
 description = "Turn a folder of old .txt, .doc and .docx media lists into files Letterboxd and Goodreads can import"
 readme = "README.md"
 license = "AGPL-3.0-or-later"
@@ -95,6 +95,7 @@ mypy_path = [
   "$MYPY_CONFIG_FILE_DIR/tool_subdirs",
   "$MYPY_CONFIG_FILE_DIR/menubar_kit",
   "$MYPY_CONFIG_FILE_DIR/menubar_kit/src",
+  "$MYPY_CONFIG_FILE_DIR/status_report",
   "$MYPY_CONFIG_FILE_DIR/menubar_kit/tests",
   "$MYPY_CONFIG_FILE_DIR/loopback_site",
   "$MYPY_CONFIG_FILE_DIR/loopback_site/src",

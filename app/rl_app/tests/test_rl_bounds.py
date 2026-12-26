@@ -138,6 +138,15 @@ class TestWorstCase(unittest.TestCase):
         )
         self.assertEqual(largest["record-handover"], budget + rl_bounds.OVERHEAD_BUDGET)
 
+    def test_sync_window_budget_fits_max_project_and_rounds(self) -> None:
+        self.assertEqual(rl_bounds.SYNC_WINDOW_BUDGET, 262_144)
+        self.assertLessEqual(
+            rl_bounds.PROJECT_BUDGET
+            + rl_bounds.ROUNDS_BUDGET
+            + rl_bounds.OVERHEAD_BUDGET,
+            rl_bounds.SYNC_WINDOW_BUDGET,
+        )
+
 
 class TestProjectBound(fx.FolderCase):
     """A project too large for a reply is refused at open and at save."""

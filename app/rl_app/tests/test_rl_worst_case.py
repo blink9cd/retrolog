@@ -221,10 +221,11 @@ class TestReviewLoad(rf.RunCase):
         sample["entries"][0]["detail"] += "x" * (rl_bounds.REVIEW_BUDGET - base)
         self.write_json(path, sample)
         sha = hashlib.sha256(path.read_bytes()).hexdigest()
-        answers = {"pad": ""}
-        answers["pad"] = "x" * (
-            rl_bounds.ANSWERS_BUDGET - rl_bounds.encoded_size(answers)
+        base_answers: dict[str, object] = {"": {"skip": True}}
+        pad_key = "x" * (
+            rl_bounds.ANSWERS_BUDGET - rl_bounds.encoded_size(base_answers)
         )
+        answers: dict[str, object] = {pad_key: {"skip": True}}
         saved = {
             "folder": str(folder),
             "medium": "film",

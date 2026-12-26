@@ -11,6 +11,9 @@
 // retrolog_export.md's "Goodreads review kinds" plus the five film kinds that
 // doc says a book shares (held-ambiguous, held-failed, omitted, skipped, and
 // formula-cell), placed errors first.
+//
+// APP_ACTIONS holds the few actions the page words its own way, because the
+// doc's names a command-line option where the app has a setting.
 
 /**
  * One frozen table row.
@@ -228,4 +231,16 @@ export const KIND_TABLES = Object.freeze({
       "Inspect review.md, and never open the import CSVs in a spreadsheet: upload them as written.",
     ),
   ]),
+});
+
+/** The app's own wording for a kind's action, in place of its table's. */
+export const APP_ACTIONS = Object.freeze({
+  parse: Object.freeze({
+    "read-error":
+      "Repair or convert the file, or add it to Excludes in Settings.",
+    "no-medium":
+      "If it is not a film or book list (often it is a music list), add it to Excludes in Settings; if it is one, add a glob for its name to rules.toml in Settings.",
+    "rule-file-missing":
+      "Fix the rule's file (relative to the lists folder in Settings, / separators), or delete the rule.",
+  }),
 });

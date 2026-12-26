@@ -26,6 +26,8 @@ OUTCOME: Mapping[str, Mapping[int, str]] = MappingProxyType(
         "retrolog_parse": _WRITES,
         "retrolog_resolve": _WRITES,
         "retrolog_export": _WRITES,
+        "retrolog_probe": _WRITES,
+        "retrolog_restore": _WRITES,
         "retrolog_review": MappingProxyType({0: "clean", 1: "refused", 2: "refused"}),
     }
 )

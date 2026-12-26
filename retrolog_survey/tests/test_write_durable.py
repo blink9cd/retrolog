@@ -57,7 +57,12 @@ class WriteOrderTest(unittest.TestCase):
             mock.patch.object(os, "replace", side_effect=replace),
         ):
             survey_write.write_atomic_bytes(target, data)
-        self.assertEqual(events, ["sync-file", "replace", "sync-folder"])
+        expected = (
+            ["sync-file", "replace"]
+            if sys.platform == "win32"
+            else ["sync-file", "replace", "sync-folder"]
+        )
+        self.assertEqual(events, expected)
         self.assertEqual(target.read_bytes(), data)
         self.assertEqual(os.listdir(self.dir), ["out.json"])
 
@@ -71,6 +76,14 @@ class WriteOrderTest(unittest.TestCase):
             survey_write.write_atomic_bytes(target, b"new")
         self.assertEqual(target.read_bytes(), b"old")
         self.assertEqual(os.listdir(self.dir), ["out.json"])
+
+    def test_sync_skips_fsync_when_full_sync_succeeds(self) -> None:
+        with (
+            mock.patch.object(survey_write, "_full_sync", return_value=True),
+            mock.patch.object(os, "fsync") as fsync,
+        ):
+            survey_write._sync(0)
+        fsync.assert_not_called()
 
 
 # Patched by name, so the type check of the Windows platform, which has no

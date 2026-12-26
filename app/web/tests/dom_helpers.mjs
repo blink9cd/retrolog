@@ -132,6 +132,16 @@ export function defaultAnswers(overrides = {}) {
     "open-recent": () => ({}),
     "open-settings": () => ({}),
     "sync-window": () => ({}),
+    "secret-status": () => ({
+      id: "tmdb-token",
+      configured: false,
+      mode_ok: false,
+    }),
+    "open-secret-sheet": () => ({
+      id: "tmdb-token",
+      configured: true,
+      mode_ok: true,
+    }),
     reveal: () => ({}),
     "open-file": () => ({}),
     cancel: () => ({}),
@@ -143,8 +153,6 @@ export function defaultAnswers(overrides = {}) {
         adopted: false,
       }),
     "new-project": () => envelope({ project: PROJECT, inputs: INPUTS }),
-    "token-status": () =>
-      envelope({ present: false, mode_ok: false, reason: null }),
     ...overrides,
   };
 }

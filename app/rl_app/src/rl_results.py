@@ -10,14 +10,18 @@ itself has already happened and its report says what it did.
 from __future__ import annotations
 
 import csv
+import hashlib
 import io
 import json
+import os
 from collections.abc import Callable, Mapping
 from pathlib import Path
+from typing import BinaryIO, cast
 
+import export_account
 import export_select
 import rl_bounds
-import rl_project
+import rl_files
 
 #: A run's field reader: the output folder and its project-relative name in, the
 #: reply's fields out.
@@ -93,17 +97,20 @@ def _survey_counts(report: Mapping[str, object] | None) -> dict[str, int] | None
     return counts
 
 
-def bounded(value: object, whole: str) -> tuple[object, dict[str, object]]:
+def bounded(
+    value: object, whole: str, *, budget: int | None = None
+) -> tuple[object, dict[str, object]]:
     """A large field (text or a list) within its budget, and its `truncated` and `whole`.
 
     `whole` is the project-relative file (or folder) holding the uncut field, named only
     when the field was cut.
     """
+    limit = rl_bounds.FIELD_BUDGET if budget is None else budget
     cut = False
     if isinstance(value, str):
-        value, cut = rl_bounds.cut_text(value, rl_bounds.FIELD_BUDGET)
+        value, cut = rl_bounds.cut_text(value, limit)
     elif isinstance(value, list):
-        value, cut = rl_bounds.cut_list(value, rl_bounds.FIELD_BUDGET)
+        value, cut = rl_bounds.cut_list(value, limit)
     return value, {"truncated": cut, "whole": whole if cut else None}
 
 
@@ -147,13 +154,81 @@ def resolve_fields(out: Path, folder: str) -> dict[str, object]:
     return {"kinds": _counts(review), "undecided": _undecided(review)}
 
 
-def csv_rows(data: bytes) -> int:
+def csv_rows(data: bytes) -> int | None:
     """The data rows of an import file: its records after the header.
 
-    Read as CSV, so a quoted cell holding a line break is one row, not two.
+    Read as CSV with the exporter's field limit and ``newline=""``, so a quoted
+    cell holding a line break is one row, not two. Returns None on malformed CSV.
     """
-    records = sum(1 for _ in csv.reader(io.StringIO(data.decode("utf-8", "replace"))))
+    try:
+        with export_account.csv_field_limit():
+            reader = csv.reader(
+                io.StringIO(data.decode("utf-8", "replace"), newline="")
+            )
+            records = sum(1 for _ in reader)
+    except csv.Error:
+        return None
     return max(records - 1, 0)
+
+
+#: Chunk size used when draining a CSV stream for its SHA-256 digest.
+_HASH_CHUNK = 64 * 1024
+
+
+class _LimitExceeded(Exception):
+    """Raised when a streamed import file exceeds `MAX_RESULT_BYTES`."""
+
+
+class _BoundedHashStream(io.BufferedIOBase):
+    """Read-only wrapper that hashes bytes read and enforces a hard byte cap."""
+
+    def __init__(self, raw: BinaryIO, limit: int) -> None:
+        self._raw = raw
+        self._limit = limit
+        self._total = 0
+        self.digest = hashlib.sha256()
+
+    def readable(self) -> bool:  # pragma: no cover - probed by io.TextIOWrapper
+        return True
+
+    def read(self, size: int | None = -1) -> bytes:
+        wanted = _HASH_CHUNK if size is None or size < 0 else size
+        chunk = self._raw.read(min(self._limit + 1 - self._total, wanted))
+        if not chunk:
+            return b""
+        self._total += len(chunk)
+        if self._total > self._limit:
+            raise _LimitExceeded
+        self.digest.update(chunk)
+        return chunk
+
+    def read1(self, size: int = -1) -> bytes:
+        return self.read(size)
+
+
+def _inspect_import_file(path: Path) -> tuple[int | None, str | None]:
+    """Read `(rows, sha256)` from one verified regular CSV file, bounded."""
+    try:
+        with rl_files.open_regular_read(path) as raw:
+            if os.fstat(raw.fileno()).st_size > MAX_RESULT_BYTES:
+                return None, None
+            stream = _BoundedHashStream(raw, MAX_RESULT_BYTES)
+            text = io.TextIOWrapper(
+                cast(BinaryIO, stream), encoding="utf-8", errors="replace", newline=""
+            )
+            try:
+                with export_account.csv_field_limit():
+                    records = sum(1 for _ in csv.reader(text))
+                rows: int | None = max(records - 1, 0)
+            except csv.Error:
+                rows = None
+            finally:
+                text.detach()
+            while stream.read():
+                pass
+            return rows, stream.digest.hexdigest()
+    except (_LimitExceeded, OSError):
+        return None, None
 
 
 def import_files(out: Path, stem: str) -> list[dict[str, object]]:
@@ -165,14 +240,8 @@ def import_files(out: Path, stem: str) -> list[dict[str, object]]:
     for path in sorted(out.glob(f"{stem}-*.csv")):
         if path.is_symlink() or not path.is_file():
             continue
-        data = path.read_bytes()
-        files.append(
-            {
-                "name": path.name,
-                "rows": csv_rows(data),
-                "sha256": rl_project.file_sha256(path),
-            }
-        )
+        rows, sha256 = _inspect_import_file(path)
+        files.append({"name": path.name, "rows": rows, "sha256": sha256})
     return files
 
 

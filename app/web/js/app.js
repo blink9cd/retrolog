@@ -8,8 +8,16 @@
 // window (`index.html#settings`, wired by `settings_window.js`) and stays in
 // sync with the main window over `sync-window` / `window-sync`. Review mounts
 // `RetrologReview` (vendor/); Export holds the handover.
+import {
+  makeMainEventHandler,
+  makeViewSwitcher,
+  mountProjectRecovery,
+  runDoctorAction,
+  wireMainControls,
+} from "./app_recovery.js";
 import { createBridge } from "./bridge.js";
 import { makeCalls } from "./calls.js";
+import { mountDoctorPanel } from "./doctor_panel.js";
 import { findElements } from "./elements.js";
 import { mountExportPane } from "./export_pane.js";
 import { infoNotice, refusalNotice, warningNotice } from "./notice.js";
@@ -17,9 +25,14 @@ import { mountNoticeBar } from "./notice_bar.js";
 import { nameProject, showWorkspace } from "./open_state.js";
 import { mountReviewPane } from "./review_pane.js";
 import { mountRunView } from "./run_view.js";
-import { runBlockReason, settingsNotice, tokenText } from "./settings_pane.js";
 import {
-  isWindowSync,
+  TMDB_SECRET_ID,
+  runBlockReason,
+  settingsNotice,
+  tokenFromSecret,
+  tokenText,
+} from "./settings_pane.js";
+import {
   mergeMainSync,
   pushWindowSync,
   startSettingsWindow,
@@ -73,8 +86,8 @@ export function startApp(doc, win, options = {}) {
   /** @type {(message: Record<string, any>) => void} */
   let handleEvent;
   const bridge = createBridge(
-    (message) => handler.postMessage(message),
-    (message) => handleEvent(message),
+    (m) => handler.postMessage(m),
+    (m) => handleEvent(m),
   );
   const { call, ask, copy } = makeCalls(bridge, {
     problem,
@@ -98,26 +111,20 @@ export function startApp(doc, win, options = {}) {
     return settingsWin;
   }
 
-  const state = {
+  const emptyState = () => ({
     /** @type {string | null} */ folder: null,
     /** @type {any} */ project: null,
     /** @type {Record<string, any>} */ stages: {},
     /** @type {Record<string, string | null>} */ inputs: {},
     /** @type {Record<string, string[]>} */ rounds: {},
     /** @type {import("./settings_pane.js").TokenStatus | null} */ token: null,
-  };
+  });
+  const state = emptyState();
   const say = (/** @type {string} */ text) => notices.show(infoNotice(text));
-
-  const syncWindow = () => pushWindowSync(call, state);
-
+  const syncWindow = () => pushWindowSync(call, state, problem);
   /** @type {string | null} */
   let lastSettingsKey = null;
 
-  /**
-   * Take a reply's project, its stages, its input hashes, and its round
-   * lists. A reply that omits the hashes or the lists leaves the last ones
-   * known, so no stale mark is lost.
-   */
   function applyProject(/** @type {Record<string, any>} */ result) {
     state.project = result.project;
     state.stages = result.stages ?? result.project.stages ?? {};
@@ -125,7 +132,6 @@ export function startApp(doc, win, options = {}) {
     state.rounds = result.rounds ?? state.rounds;
   }
 
-  /** Sync the persistent settings notice whenever its state changes. */
   function syncSettingsNotice() {
     const next = settingsNotice(
       state.folder === null ? null : state.project,
@@ -201,37 +207,85 @@ export function startApp(doc, win, options = {}) {
 
   /** @type {(running: boolean) => void} */
   const setRunning = () => undefined;
-
-  // `openings` bumps on accepted opens and closes; `requests` on each open/close.
   let openings = 0;
   let requests = 0;
 
-  /**
-   * Sync current state and ask the shell to bring the Settings window to front.
-   * @param {import("./settings_pane.js").FocusTarget | null} [target]
-   */
-  function openSettings(target = null) {
+  function openSettings(
+    /** @type {import("./settings_pane.js").FocusTarget | null} */ target = null,
+  ) {
     syncWindow();
     ask("open-settings", { target: target ?? null });
   }
 
-  /**
-   * Ask for the token file's status and store it, unless overtaken.
-   * @param {() => boolean} current
-   */
-  async function refreshToken(current) {
-    const reply = await ask("token-status", {});
-    if (reply !== null && current()) {
-      state.token = reply.result;
+  /** Update token state from `secret-status` or `open-secret-sheet`. */
+  async function queryToken(
+    /** @type {string} */ action,
+    /** @type {boolean} */ rerender,
+  ) {
+    const mine = openings;
+    const reply = await ask(action, { id: TMDB_SECRET_ID });
+    if (reply === null || mine !== openings) {
+      return null;
     }
+    state.token = tokenFromSecret(reply);
+    syncSettingsNotice();
+    syncWindow();
+    if (rerender) {
+      renderStages();
+    }
+    return tokenText(state.token);
   }
 
-  // The clock the run timer and every readable time read.
+  let excludeQueue = Promise.resolve();
+
+  const exclude = (/** @type {string} */ pattern) => {
+    const [target, mine] = [state.folder, openings];
+    return (excludeQueue = excludeQueue.then(async () => {
+      const proj = state.project;
+      if (
+        mine === openings &&
+        state.folder === target &&
+        proj !== null &&
+        !proj.excludes.includes(pattern)
+      ) {
+        await saveProject({ ...proj, excludes: [...proj.excludes, pattern] });
+      }
+    }));
+  };
+
+  let lastAttemptedFolder = /** @type {string | null} */ (null);
+  const recovery = mountProjectRecovery(doc, els.problemActions, {
+    ask,
+    openProject: (folder) => openFolder("open-project", folder),
+    say,
+    refuse,
+  });
+  const doctorPanel = mountDoctorPanel(doc, els.doctor, {
+    ask,
+    folder: () => state.folder ?? lastAttemptedFolder,
+    refuse,
+    onAction: (action) =>
+      runDoctorAction(action, {
+        folder: () => state.folder ?? lastAttemptedFolder,
+        ask,
+        openSettings,
+        configureToken: () => queryToken("open-secret-sheet", true),
+        showExport: (service) => showView("export", service),
+        rerunDoctor: () => doctorPanel.run("doctor"),
+        refuse,
+        say,
+      }),
+  });
+
   const now = options.now ?? (() => Date.now());
   const runView = mountRunView(doc, els.run, {
     call,
     ask,
     folder: () => state.folder,
+    excludes: () => state.project.excludes,
+    exclude,
+    openSettings: (target) =>
+      openSettings(/** @type {any} */ (target ?? "excludes")),
     record: (stage) => state.stages[stage],
     isStale: (stage) =>
       staleStages({ stages: state.stages, inputs: state.inputs }).has(stage),
@@ -246,19 +300,8 @@ export function startApp(doc, win, options = {}) {
     problem,
     refuse,
     copy,
-    checkToken: async () => {
-      // A Close or another Open while this was asked leaves the pane reset:
-      // the old project's answer writes nothing into it.
-      const mine = openings;
-      const reply = await ask("token-status", {});
-      if (reply === null || mine !== openings) {
-        return null;
-      }
-      state.token = reply.result;
-      syncSettingsNotice();
-      syncWindow();
-      return tokenText(reply.result);
-    },
+    checkToken: () => queryToken("secret-status", false),
+    configureToken: () => queryToken("open-secret-sheet", true),
     now,
     timers: options.timers ?? {
       setInterval: (fn, ms) => win.setInterval(fn, ms),
@@ -282,6 +325,7 @@ export function startApp(doc, win, options = {}) {
       syncWindow();
     },
     showRun: (stage) => showView("run", stage),
+    openOverrides: () => openSettings("overrides"),
     copy,
   });
   const exportPane = mountExportPane(doc, els.export, {
@@ -303,35 +347,11 @@ export function startApp(doc, win, options = {}) {
     now,
   });
 
-  /** Each view's sidebar button id, by its key. */
-  const NAV_IDS = {
-    run: (/** @type {string} */ key) => `nav-${key}`,
-    review: (/** @type {string} */ key) => `nav-review-${key}`,
-    export: (/** @type {string} */ key) => `nav-export-${key}`,
-  };
-
-  /**
-   * Show one main view: "run" with a stage, "review" with a medium, or
-   * "export" with a service.
-   * @param {keyof typeof NAV_IDS} view
-   * @param {string} key
-   */
-  function showView(view, key) {
-    for (const [name, section] of Object.entries(els.views)) {
-      section.hidden = name !== view;
-    }
-    const id = NAV_IDS[view](key);
-    for (const button of els.nav.querySelectorAll("button")) {
-      button.toggleAttribute("aria-current", button.id === id);
-    }
-    if (view === "run") {
-      runView.show(key);
-    } else if (view === "review") {
-      reviewPane.show(key);
-    } else {
-      exportPane.show(key);
-    }
-  }
+  const showView = makeViewSwitcher(els, {
+    run: runView,
+    review: reviewPane,
+    export: exportPane,
+  });
 
   function leavePanes() {
     reviewPane.reset();
@@ -342,23 +362,11 @@ export function startApp(doc, win, options = {}) {
     await exportPane.stop();
     await reviewPane.stop();
   }
-  async function leaveRun() {
-    await stopAll();
-    runView.reset();
-    setRunning(false);
-  }
-
-  /**
-   * Run `action` ("new-project" or "open-project") on `folder` and show it.
-   * @param {string} action
-   * @param {string} folder
-   */
-  async function openFolder(action, folder) {
+  async function openFolder(
+    /** @type {string} */ action,
+    /** @type {string} */ folder,
+  ) {
     const asked = ++requests;
-    // The shell runs one backend action at a time, so a run in flight would
-    // hold the folder's check for as long as it runs (resolve, up to an hour):
-    // the run is stopped first. A folder then refused leaves the open project
-    // as it was, its run shown as stopped; only an accepted one replaces it.
     await stopAll();
     const reply = await ask(action, { folder });
     if (reply === null || asked !== requests) {
@@ -366,14 +374,24 @@ export function startApp(doc, win, options = {}) {
     }
     if (reply.exit !== 0) {
       refuse(action, reply.report);
+      if (action === "open-project") {
+        lastAttemptedFolder = folder;
+        const text = String(reply.report ?? "");
+        const notProject = text.includes("is not a retrolog project");
+        if (!notProject && /too large|no room|project\.json/.test(text)) {
+          problem(text.trim());
+          recovery.offerForOpenFailure(folder, text);
+        }
+      }
       return;
     }
+    recovery.clear();
+    lastAttemptedFolder = null;
+    els.problem.hidden = true;
     const mine = ++openings;
     const current = () => mine === openings;
     runView.reset();
     setRunning(false);
-    // Cleared before the panes are left: their reset lists the rounds again,
-    // and must not list the last project's.
     state.rounds = {};
     leavePanes();
     state.folder = folder;
@@ -381,9 +399,12 @@ export function startApp(doc, win, options = {}) {
     state.token = null;
     applyProject(reply.result);
     nameProject(els, folder);
-    await refreshToken(current);
+    const tokenReply = await ask("secret-status", { id: TMDB_SECRET_ID });
     if (!current()) {
       return;
+    }
+    if (tokenReply !== null) {
+      state.token = tokenFromSecret(tokenReply);
     }
     showWorkspace(els, true);
     showView("run", "survey");
@@ -413,15 +434,12 @@ export function startApp(doc, win, options = {}) {
   async function closeProject() {
     requests += 1;
     openings += 1;
-    await leaveRun();
-    Object.assign(state, {
-      folder: null,
-      project: null,
-      stages: {},
-      inputs: {},
-      rounds: {},
-      token: null,
-    });
+    lastAttemptedFolder = null;
+    recovery.clear();
+    await stopAll();
+    runView.reset();
+    setRunning(false);
+    Object.assign(state, emptyState());
     lastSettingsKey = null;
     settingsNotices.clear();
     leavePanes();
@@ -438,46 +456,31 @@ export function startApp(doc, win, options = {}) {
     open: () => chooseProject("open-project"),
     close: () => closeProject(),
     settings: (/** @type {any} */ message) => openSettings(message.target),
+    doctor: (/** @type {any} */ message) =>
+      doctorPanel.run(
+        typeof message.target === "string" && message.target
+          ? message.target
+          : "doctor",
+      ),
     "open-recent": (/** @type {any} */ message) =>
       openFolder("open-project", String(message.path)),
   };
 
-  /** The shell's menu items and its notices. @param {Record<string, any>} message */
-  function onEvent(message) {
-    if (isWindowSync(message)) {
-      mergeMainSync(state, message.state);
+  handleEvent = makeMainEventHandler(MENU, {
+    onSync: (incoming) => {
+      mergeMainSync(state, incoming);
       syncSettingsNotice();
       renderStages();
-    } else if (message.event === "recent-missing") {
-      notices.show(
-        warningNotice(`The project ${message.path} is no longer there.`),
-      );
-    } else if (message.event === "menu" && Object.hasOwn(MENU, message.item)) {
-      MENU[/** @type {keyof typeof MENU} */ (message.item)](message);
-    }
-  }
-  handleEvent = onEvent;
+    },
+    onRecentMissing: (path) =>
+      notices.show(warningNotice(`The project ${path} is no longer there.`)),
+  });
   win.pageApp = { receive: bridge.receive };
 
-  // The header's buttons and the no-project prompt's do the same.
-  for (const button of [els.newProject, els.emptyNew]) {
-    button.addEventListener("click", () => chooseProject("new-project"));
-  }
-  for (const button of [els.openProject, els.emptyOpen]) {
-    button.addEventListener("click", () => chooseProject("open-project"));
-  }
-  els.problemDismiss.addEventListener("click", () => {
-    els.problem.hidden = true;
-  });
-  els.nav.addEventListener("click", (event) => {
-    const button = /** @type {HTMLElement} */ (event.target).closest("button");
-    if (button?.dataset.stage !== undefined) {
-      showView("run", button.dataset.stage);
-    } else if (button?.dataset.review !== undefined) {
-      showView("review", button.dataset.review);
-    } else if (button?.dataset.export !== undefined) {
-      showView("export", button.dataset.export);
-    }
+  wireMainControls(els, {
+    chooseProject,
+    clearRecovery: () => recovery.clear(),
+    showView,
   });
   renderStages();
 

@@ -365,11 +365,12 @@ test("a round with no files is refused before any sheet", async () => {
   empty.result.summary.files = [];
   const t = view({ "check-handover": () => empty });
   await t.handover.check();
-  assert.ok(canHandOver(empty.result));
+  assert.equal(canHandOver(empty.result), false);
+  assert.equal(t.els.go.disabled, true);
   await t.handover.handOver();
   assert.equal(
     t.els.result.textContent,
-    "Not handed over: a round with no files cannot be handed over.",
+    "This round wrote no import files to hand over.",
   );
   const broken = view({
     "check-handover": () =>

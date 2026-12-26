@@ -127,7 +127,6 @@ REQUEST_FIELDS: Mapping[str, tuple[frozenset[str], frozenset[str]]] = MappingPro
         "open-project": (frozenset({"folder"}), frozenset()),
         "save-project": (frozenset({"folder", "project"}), frozenset()),
         "validate-toml": (frozenset({"name", "text"}), frozenset()),
-        "token-status": (frozenset(), frozenset()),
         "probe-interpreter": (frozenset(), frozenset()),
         "command-line": (frozenset({"folder", "run"}), frozenset({"fields"})),
     }

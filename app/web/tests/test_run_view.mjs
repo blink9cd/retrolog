@@ -199,8 +199,11 @@ test("Stop cancels the run, which a resolve resumes from its cache", async () =>
 
 test("a failed run opens the problem panel with the shell's detail", async () => {
   const answers = defaultAnswers({
-    "token-status": () =>
-      envelope({ present: true, mode_ok: true, reason: null }),
+    "secret-status": () => ({
+      id: "tmdb-token",
+      configured: true,
+      mode_ok: true,
+    }),
     "run-resolve": () => ({
       error: { kind: "backend", detail: "stderr tail" },
     }),
@@ -376,4 +379,67 @@ test("the report area shows survey's report.md and parse's items", () => {
   );
   assert.ok(parsed.report.includes("Review items:"));
   assert.equal(parsed.undecided, null);
+});
+
+test("no-medium parse errors offer one-click Exclude and serialize rapid clicks", async () => {
+  const saves = [];
+  const answers = defaultAnswers({
+    "run-parse": () =>
+      envelope(
+        {
+          outcome: "written-with-items",
+          kinds: { "no-medium": 3 },
+          items: [
+            { kind: "no-medium", rel_path: "23/songs.txt", line: 0, text: "" },
+            { kind: "no-medium", rel_path: "23/songs.txt", line: 0, text: "" },
+            { kind: "no-medium", rel_path: "23/notes.txt", line: 0, text: "" },
+            { kind: "unrated", rel_path: "23/books.txt", line: 1, text: "x" },
+          ],
+        },
+        1,
+      ),
+    "save-project": (req) => {
+      saves.push(req);
+      return envelope({ project: req.project });
+    },
+  });
+  const { win } = await showStage(answers, "parse");
+  byId(win, "run-start").click();
+  await settle();
+  assert.equal(byId(win, "run-exclude").hidden, false);
+  const rows = [...byId(win, "run-exclude-list").querySelectorAll("li")];
+  assert.equal(rows.length, 2);
+  assert.equal(rows[0].querySelector("code").textContent, "23/songs.txt");
+  assert.equal(rows[1].querySelector("code").textContent, "23/notes.txt");
+  // Click both Exclude buttons back-to-back before the first save settles.
+  rows[0].querySelector("button").click();
+  rows[1].querySelector("button").click();
+  await settle();
+  assert.equal(saves.length, 2);
+  assert.ok(saves[1].project.excludes.includes("23/songs.txt"));
+  assert.ok(saves[1].project.excludes.includes("23/notes.txt"));
+  const updatedBtns = [
+    ...byId(win, "run-exclude-list").querySelectorAll("button"),
+  ];
+  assert.deepEqual(
+    updatedBtns.map((b) => [b.textContent, b.disabled]),
+    [
+      ["Excluded", true],
+      ["Excluded", true],
+    ],
+  );
+});
+
+test("copy warns when the clipboard refuses the command", async () => {
+  const answers = defaultAnswers({
+    "command-line": () => envelope({ argv: ["x"], text: "python3 -I x" }),
+    "secret-status": () => ({ error: { kind: "native", detail: "err" } }),
+  });
+  const { win } = await showStage(answers, "survey", { clipboard: undefined });
+  byId(win, "run-copy").click();
+  await settle();
+  assert.match(
+    byId(win, "notice-headline").textContent,
+    /clipboard refused the text/,
+  );
 });

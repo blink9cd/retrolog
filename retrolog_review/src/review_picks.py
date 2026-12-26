@@ -155,8 +155,8 @@ def _id_value(where: str, key: str, value: object) -> str | bool:
     return value
 
 
-def _answer(where: str, medium: str, value: object) -> Answer | None:
-    """A pick's answer: None for keep, else its checked keys."""
+def validate_answer(where: str, medium: str, value: object) -> Answer | None:
+    """Validate a pick's answer for `medium`: None for keep, else its checked keys."""
     if value == _KEEP:
         return None
     if not isinstance(value, dict):
@@ -207,7 +207,7 @@ def _picks(values: Sequence[object], decidable: frozenset[Scope]) -> tuple[Pick,
             )
         seen[scope] = index
         medium, title, rows = scope
-        answer = _answer(f"{where}.answer", medium, raw)
+        answer = validate_answer(f"{where}.answer", medium, raw)
         checked.append(Pick(medium, title, rows, answer))
     return tuple(checked)
 

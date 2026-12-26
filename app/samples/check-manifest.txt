@@ -9,15 +9,25 @@ actions:
   open-project: timeout 30s, not cancelable
   save-project: timeout 30s, not cancelable
   validate-toml: timeout 30s, not cancelable
-  token-status: timeout 30s, not cancelable
+  read-config: timeout 30s, not cancelable
+  save-config: timeout 30s, not cancelable
+  doctor: timeout 30s, not cancelable
   probe-interpreter: timeout 30s, not cancelable
   command-line: timeout 30s, not cancelable
   run-survey: timeout 300s, cancelable
   run-parse: timeout 300s, cancelable
   run-resolve: timeout 3600s, cancelable
   run-export: timeout 300s, cancelable
+  read-export-review: timeout 30s, not cancelable
+  run-restore: timeout 300s, cancelable
+  run-probe: timeout 3600s, cancelable
+  run-review-page: timeout 300s, cancelable
+  recover-project: timeout 30s, not cancelable
   review-load: timeout 30s, not cancelable
   review-save: timeout 30s, not cancelable
   review-apply: timeout 300s, cancelable
   check-handover: timeout 30s, not cancelable
   record-handover: timeout 30s, not cancelable
+doctor action: doctor
+secrets:
+  tmdb-token: ~/.config/retrolog/tmdb.env (mode 0600)

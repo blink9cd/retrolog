@@ -223,9 +223,16 @@ export function gateRows(result) {
  */
 export function canHandOver(result) {
   const rows = gateRows(result);
-  const ready = /** @type {{ready?: unknown} | null} */ (result)?.ready;
+  const record =
+    /** @type {{ready?: unknown, summary?: {files?: unknown}} | null} */ (
+      result
+    );
+  const files = record?.summary?.files;
+  if (Array.isArray(files) && files.length === 0) {
+    return false;
+  }
   return (
-    ready === true &&
+    record?.ready === true &&
     rows.length > 0 &&
     rows.every((row) => row.state === "pass")
   );

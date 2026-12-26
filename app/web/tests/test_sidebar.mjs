@@ -3,7 +3,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { dotState, renderSidebar, undecidedText } from "../js/sidebar.js";
+import {
+  dotState,
+  renderSidebar,
+  reviewDotState,
+  undecidedText,
+} from "../js/sidebar.js";
 import { loadPage } from "./dom_helpers.mjs";
 
 const nav = () => loadPage().document.querySelector("nav.stages");
@@ -105,4 +110,28 @@ test("each run row draws its dot before the state text, hidden from readers", ()
   assert.equal(dot("parse").getAttribute("aria-hidden"), "true");
   assert.equal(dot("parse").nextElementSibling.className, "stage-state");
   assert.equal(dot("parse").textContent, "");
+});
+
+test("a Review row's dot: gray unknown, amber undecided, green all decided", () => {
+  assert.equal(reviewDotState(null), "none");
+  assert.equal(reviewDotState(3), "undecided");
+  assert.equal(reviewDotState(0), "decided");
+});
+
+test("each Review row draws its dot before its count, never a run outcome", () => {
+  const root = nav();
+  renderSidebar(
+    root,
+    quiet({
+      // A refused resolve is the Resolve row's to report, not Review's.
+      stages: { "resolve-book": { outcome: "refused" } },
+      undecided: (stage) => (stage === "resolve-film" ? 3 : null),
+    }),
+  );
+  const dot = (medium) =>
+    root.querySelector(`#nav-review-${medium} .state-dot`);
+  assert.equal(dot("film").dataset.state, "undecided");
+  assert.equal(dot("book").dataset.state, "none");
+  assert.equal(dot("film").getAttribute("aria-hidden"), "true");
+  assert.equal(dot("film").nextElementSibling.className, "stage-counts");
 });

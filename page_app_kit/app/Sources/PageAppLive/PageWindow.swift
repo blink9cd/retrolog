@@ -45,9 +45,20 @@ public final class PageWindow: NSObject, WKNavigationDelegate {
   let webView: WKWebView
   /// The window's presentation style.
   private let style: WindowStyle
-  /// Whether the current page load has finished (`webView(_:didFinish:)`).
-  private var pageLoaded = false
-  /// JSON payloads queued by ``deliver(_:)`` before the page finished loading.
+  /// How long one wait for `pageApp.receive` lasts, and the pause between its questions. A
+  /// busy Mac runs the page's scripts late, so the wait is a generous one.
+  var readyLimitSeconds = 60.0
+  private static let readyPause = Duration.milliseconds(50)
+  /// Whether the page has a `pageApp.receive` to call; `typeof` never throws for a name the
+  /// page has not defined yet.
+  private static let readyScript =
+    "typeof pageApp !== 'undefined' && typeof pageApp.receive === 'function'"
+  /// Where the current page load stands; only a `ready` page is handed anything.
+  private enum Stage { case loading, finished, ready }
+  private var stage = Stage.loading
+  /// The running wait for the page's `pageApp.receive`, if there is one.
+  private var readyWait: Task<Void, any Error>?
+  /// JSON payloads queued by ``deliver(_:)`` before the page was ready.
   private var pendingDeliveries: [String] = []
   /// Called with each URL the page tried to leave its folder for, after it was refused.
   public var navigationRefused: (@MainActor (URL) -> Void)?
@@ -94,7 +105,7 @@ public final class PageWindow: NSObject, WKNavigationDelegate {
 
   /// Load the page's entry URL through its own scheme (or an explicit `url` when given).
   public func load(url: URL? = nil) {
-    pageLoaded = false
+    stopWaiting(at: .loading)
     let target = url ?? (style == .settings ? PageScheme.settingsURL : PageScheme.indexURL)
     webView.load(URLRequest(url: target))
   }
@@ -104,27 +115,74 @@ public final class PageWindow: NSObject, WKNavigationDelegate {
   /// The text arrives as one string, for the page to parse with `JSON.parse`
   /// (``receiveScript(_:)``). It is never spliced in as an object literal: JSON text read as
   /// JavaScript is not the same value, since a literal's `__proto__` key sets the object's
-  /// prototype where `JSON.parse` makes it an own property. Messages sent before the page
-  /// finishes loading are buffered in order (up to ``maxPendingDeliveries``) and flushed in
-  /// `webView(_:didFinish:)`.
+  /// prototype where `JSON.parse` makes it an own property. Messages sent before the page is
+  /// ready (loaded, with its `pageApp.receive` set up) are buffered in order (up to
+  /// ``maxPendingDeliveries``) and handed over once it is.
   public func deliver(_ json: String) {
-    guard pageLoaded else {
+    guard stage == .ready else {
       if pendingDeliveries.count >= Self.maxPendingDeliveries {
         pendingDeliveries.removeFirst()
       }
       pendingDeliveries.append(json)
+      // An earlier wait may have ended with no answer; what was just sent asks again.
+      if stage == .finished, readyWait == nil { waitUntilReady() }
       return
     }
-    webView.evaluateJavaScript(receiveScript(json), completionHandler: nil)
+    hand(json)
+  }
+
+  /// Run `pageApp.receive` with `json`, logging a page that refused it (never its content).
+  private func hand(_ json: String) {
+    webView.evaluateJavaScript(receiveScript(json)) { _, error in
+      if error != nil { NSLog("page-app: the page did not take a message") }
+    }
   }
 
   public func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-    pageLoaded = true
+    stopWaiting(at: .finished)
+    waitUntilReady()
+  }
+
+  /// End any running wait, the page load now standing at `stage`.
+  private func stopWaiting(at stage: Stage) {
+    readyWait?.cancel()
+    readyWait = nil
+    self.stage = stage
+  }
+
+  /// Hand over the queue once the page has set up `pageApp.receive`.
+  ///
+  /// WebKit can report a page finished before its module script has run, and a message handed
+  /// over then is lost for good: the call throws, and nothing sends it again. So the page is
+  /// asked until it is ready. A page that is not within `readyLimitSeconds` keeps its queue,
+  /// and the next delivery asks again.
+  private func waitUntilReady() {
+    let deadline = ProcessInfo.processInfo.systemUptime + readyLimitSeconds
+    readyWait = Task { [weak self] in
+      while true {
+        // Weak between questions, so a wait does not keep a dropped window alive.
+        guard let webView = self?.webView else { return }
+        let ready = (try? await webView.evaluateJavaScript(Self.readyScript)) as? Bool
+        // A wait that was ended (a new load, say) must not speak for the page now loading.
+        try Task.checkCancellation()
+        guard let self else { return }
+        if ready == true { return self.handOverQueue() }
+        if ProcessInfo.processInfo.systemUptime >= deadline {
+          NSLog("page-app: the page loaded but was not ready for messages in time")
+          self.readyWait = nil
+          return
+        }
+        try await Task.sleep(for: Self.readyPause)
+      }
+    }
+  }
+
+  /// Mark the page ready and hand it everything queued, in order.
+  private func handOverQueue() {
+    stopWaiting(at: .ready)
     let queued = pendingDeliveries
     pendingDeliveries.removeAll()
-    for json in queued {
-      webView.evaluateJavaScript(receiveScript(json), completionHandler: nil)
-    }
+    queued.forEach(hand)
   }
 
   public func webView(

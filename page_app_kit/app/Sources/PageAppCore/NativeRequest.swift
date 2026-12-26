@@ -6,6 +6,8 @@ public enum NativeRequest: Equatable, Sendable {
   case chooseFolder
   /// Pick a file with one of `extensions` (any file when empty).
   case chooseFile(extensions: [String])
+  /// Pick either a file with one of `extensions` (any file when empty) or a directory.
+  case chooseFileOrDirectory(extensions: [String])
   /// Pick a destination for a copy of `source`, offering `suggestedName`.
   case saveFile(source: String, suggestedName: String)
   /// Show `path` in Finder.
@@ -22,11 +24,16 @@ public enum NativeRequest: Equatable, Sendable {
   case openSettings(target: String?)
   /// Sync a validated JSON object state snapshot to the peer window.
   case syncWindow(state: Data)
+  /// Open the native secure sheet for the declared secret `id`.
+  case openSecretSheet(id: String)
+  /// Query status of the declared secret `id` without reading its value.
+  case secretStatus(id: String)
 
   /// The longest `open-settings` target accepted, in Unicode scalars.
   static let maxSettingsTarget = 64
   /// The largest serialized `sync-window` state object accepted, in UTF-8 bytes.
-  static let maxSyncWindowBytes = 65_536
+  /// Set to 256 KiB to leave headroom above clients' 128 KiB project state files.
+  static let maxSyncWindowBytes = 262_144
 
   /// The `native` error detail for a request missing the fields `action` needs.
   static func badRequest(_ action: NativeAction) -> String {
@@ -42,8 +49,11 @@ public enum NativeRequest: Equatable, Sendable {
     case .chooseFolder: .success(.chooseFolder)
     case .cancel: .success(.cancel)
     case .chooseFile:
-      decodeBody(FileFields.self, for: action, from: request) {
-        .chooseFile(extensions: $0.extensions ?? [])
+      decodeBody(FileFields.self, for: action, from: request) { fields in
+        let exts = fields.extensions ?? []
+        return fields.directories == true
+          ? .chooseFileOrDirectory(extensions: exts)
+          : .chooseFile(extensions: exts)
       }
     case .saveFile:
       decodeBody(SaveFields.self, for: action, from: request) {
@@ -57,8 +67,24 @@ public enum NativeRequest: Equatable, Sendable {
       decodeBody(ConfirmRequest.self, for: action, from: request) { .confirm($0) }
     case .openFile:
       decodeBody(PathFields.self, for: action, from: request) { .openFile(path: $0.path) }
-    case .openSettings: decodeOpenSettings(request)
-    case .syncWindow: decodeSyncWindow(request)
+    case .openSettings, .syncWindow, .openSecretSheet, .secretStatus:
+      decodeExtended(action, request: request)
+    }
+  }
+
+  /// Decode window and secret native actions, keeping `decode`'s cyclomatic complexity bounded.
+  private static func decodeExtended(
+    _ action: NativeAction, request: Data
+  ) -> Result<NativeRequest, BridgeError> {
+    switch action {
+    case .openSettings:
+      decodeOpenSettings(request)
+    case .syncWindow:
+      decodeSyncWindow(request)
+    case .openSecretSheet:
+      decodeSecretID(request, action: .openSecretSheet) { .openSecretSheet(id: $0) }
+    default:
+      decodeSecretID(request, action: .secretStatus) { .secretStatus(id: $0) }
     }
   }
 
@@ -101,7 +127,7 @@ public enum NativeRequest: Equatable, Sendable {
     return .success(.openSettings(target: target))
   }
 
-  /// Decode `sync-window`: required JSON object `state` (<= 65,536 UTF-8 bytes serialized),
+  /// Decode `sync-window`: required JSON object `state` (<= 262,144 UTF-8 bytes serialized),
   /// and no unknown keys.
   private static func decodeSyncWindow(_ request: Data) -> Result<NativeRequest, BridgeError> {
     guard let object = try? JSONSerialization.jsonObject(with: request) as? [String: Any] else {
@@ -116,15 +142,29 @@ public enum NativeRequest: Equatable, Sendable {
       return .failure(.native(badRequest(.syncWindow)))
     }
     guard stateData.count <= maxSyncWindowBytes else {
-      return .failure(.native("the sync-window state is larger than 65536 bytes"))
+      return .failure(.native("the sync-window state is larger than \(maxSyncWindowBytes) bytes"))
     }
     return .success(.syncWindow(state: stateData))
+  }
+
+  /// Decode `open-secret-sheet` / `secret-status`: required non-empty `id` and no unknown keys.
+  private static func decodeSecretID(
+    _ request: Data, action: NativeAction, map: (String) -> NativeRequest
+  ) -> Result<NativeRequest, BridgeError> {
+    guard let object = try? JSONSerialization.jsonObject(with: request) as? [String: Any],
+      object.keys.allSatisfy({ $0 == "id" }),
+      let id = object["id"] as? String, !id.isEmpty
+    else {
+      return .failure(.native(badRequest(action)))
+    }
+    return .success(map(id))
   }
 }
 
 /// `choose-file`'s fields.
 private struct FileFields: Decodable {
   let extensions: [String]?
+  let directories: Bool?
 }
 
 /// `save-file`'s fields.

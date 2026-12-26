@@ -32,7 +32,7 @@ python retrolog_parse.py --path path/to/lists --rules path/to/rules.toml --out p
 | `--max-bytes` | no | `52428800` | Per-file size limit (text bytes, .doc file size or Word uncompressed size). |
 | `--timeout` | no | `120.0` | Seconds per converter or git call. |
 
-Prerequisites: Python 3.12 or later with `python-docx`, and a rules file (start from
+Prerequisites: Python 3.12 or later with `python-docx` and `lxml`, and a rules file (start from
 `samples/rules.example.toml`). Reading `.doc` files needs macOS, whose built-in
 `textutil` converts a copy of each; LibreOffice is used instead when it is installed
 and its conversion works. Text and `.docx` files need neither.

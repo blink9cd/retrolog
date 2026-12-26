@@ -20,9 +20,10 @@ import hashlib
 import importlib.util
 import io
 import json
-import posixpath
+import os
 import sys
-from collections.abc import Mapping, Sequence
+import unicodedata
+from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from importlib.machinery import ModuleSpec
 from pathlib import Path
@@ -32,6 +33,7 @@ import parse_output
 import retrolog_resolve
 import rl_bounds
 import rl_envelope
+import rl_errors
 import rl_lines
 import rl_project
 import rl_request
@@ -317,31 +319,69 @@ _TOKEN_FILE = retrolog_resolve.DEFAULT_TOKEN_FILE
 
 
 def token_refusal() -> str | None:
-    """Why a film resolve may not start, with the lines that set the token up; or None.
+    """Why a film resolve may not start, pointing to Settings / TMDb token sheet; or None.
 
     Judged by `stat` alone (`rl_token`): the token itself is never read.
     """
-    status = rl_token.token_status(rl_token.default_token_path())
+    path = rl_token.default_token_path()
+    if rl_token.token_is_symlink(path):
+        return (
+            f"resolve's film run needs the TMDb token file {_TOKEN_FILE}: "
+            "it is a symbolic link. Open Settings -> TMDb token (or click Fix TMDb "
+            "token beside Run) to remove or replace it safely. Books resolve without it.\n"
+        )
+    status = rl_token.token_status(path)
     if status.present and status.mode_ok:
         return None
     reason = status.reason or "there is no token file"
     return (
         f"resolve's film run needs the TMDb token file {_TOKEN_FILE}: {reason}.\n"
-        "Create it once in a terminal, readable by you only; the token is typed "
-        "at a hidden prompt:\n\n"
-        f"  mkdir -p {posixpath.dirname(_TOKEN_FILE)}\n"
-        "  ( umask 077 && printf 'TMDb read token: ' && read -rs t && "
-        f"printf 'RETROLOG_TMDB_TOKEN=%s\\n' \"$t\" > {_TOKEN_FILE} ); echo\n\n"
-        f"If the file already exists, run: chmod 600 {_TOKEN_FILE}\n"
+        "Open Settings -> TMDb token (or click Set / Fix TMDb token beside Run) "
+        "to save the token or tighten permissions to mode 0600 (0400 is also accepted). "
         "Books resolve without it.\n"
     )
 
 
+def _read_contact(project: rl_project.Project) -> str | None:
+    """Validate optional `resolve.contact` for `RETROLOG_CONTACT`."""
+    raw = project.resolve.get(rl_lines.CONTACT_KEY)
+    if raw is None or raw == "":
+        return None
+    if not isinstance(raw, str) or any(
+        unicodedata.category(ch) in ("Cc", "Cf") for ch in raw
+    ):
+        raise rl_errors.RequestError(
+            "project: resolve.contact must be a single line with no control characters"
+        )
+    return raw.strip() or None
+
+
+@contextlib.contextmanager
+def _contact_env(contact: str | None) -> Iterator[None]:
+    """Temporarily set `RETROLOG_CONTACT` when running `retrolog_resolve`."""
+    if contact is None:
+        yield
+        return
+    previous = os.environ.get("RETROLOG_CONTACT")
+    os.environ["RETROLOG_CONTACT"] = contact
+    try:
+        yield
+    finally:
+        if previous is None:
+            os.environ.pop("RETROLOG_CONTACT", None)
+        else:
+            os.environ["RETROLOG_CONTACT"] = previous
+
+
 def run_resolve(request: rl_request.Request) -> rl_envelope.Answer:
-    """`retrolog_resolve` for one medium; a film run without the token file runs nothing."""
-    project = open_for_run(request, frozenset({"folder", "medium"}))
+    """`retrolog_resolve` for one medium; film runs need a token unless `--cache-only`."""
+    allowed = frozenset({"folder", "medium", "refresh", "cache_only"})
+    project = open_for_run(request, allowed)
     medium = rl_lines.read_choice(request.body, "medium", rl_lines.MEDIA)
-    refusal = token_refusal() if medium == "film" else None
+    contact = _read_contact(project)
+    rl_lines.read_optional_bool(request.body, "refresh")
+    cache_only = rl_lines.read_optional_bool(request.body, "cache_only")
+    refusal = token_refusal() if medium == "film" and not cache_only else None
     if refusal is not None:
         return rl_envelope.refused(
             refusal.rstrip("\n"),
@@ -355,12 +395,10 @@ def run_resolve(request: rl_request.Request) -> rl_envelope.Answer:
     if toml_error is not None:
         return toml_error
     line = rl_lines.resolve_line(project, request.body)
-    return _staged_run(
-        project,
-        line,
-        (f"resolve-{medium}", "overrides.toml"),
-        (rl_results.resolve_fields, rl_lines.RESOLVED_DIRS[medium]),
-    )
+    stage = (f"resolve-{medium}", "overrides.toml")
+    read = (rl_results.resolve_fields, rl_lines.RESOLVED_DIRS[medium])
+    with _contact_env(contact):
+        return _staged_run(project, line, stage, read)
 
 
 #: The handler of each run action.
@@ -373,17 +411,18 @@ ACTIONS: Mapping[str, rl_request.Handler] = MappingProxyType(
 )
 
 #: The command-line builder of each run, by the run action's name, and of the
-#: three lines the app only shows: `probe`, `restore`, and `review-page`.
+#: three copyable lines whose in-app actions are `run-probe`, `run-restore`,
+#: and `run-review-page`.
 COMMAND_LINES: Mapping[str, rl_request.CommandLine] = MappingProxyType(
     {
         "run-survey": rl_lines.survey_line,
         "run-parse": rl_lines.parse_line,
         "run-resolve": rl_lines.resolve_line,
         "run-export": rl_lines.export_line,
-        # Shown at the Letterboxd round only: the app never runs either tool.
+        # Shown beside the in-app probe and restore actions for Letterboxd rounds.
         "probe": rl_lines.probe_line,
         "restore": rl_lines.restore_line,
-        # Shown for a review too large for the pane: the app never runs it.
+        # Shown beside the in-app review-page generator for large reviews.
         "review-page": rl_lines.review_page_line,
     }
 )

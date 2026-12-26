@@ -10,14 +10,17 @@
 // shown beside Run, or a broken-TOML refusal shows the loader error with
 // Open in Editor. Missing setup (lists folder or TMDb token) turns Run off
 // with an inline hint (settings_pane.js `runBlockReason`). A film resolve
-// refused before it starts (no token file, or one resolve refuses) shows the
-// token's setup lines beside Run, from a fresh `token-status`, with Copy. A
-// list the reply cut to fit says so, with Reveal for the file holding all of
-// it (reveal_line.js). Copy command asks the backend for the run's equivalent
+// refused before it starts (no token file, or one resolve refuses) checks
+// `secret-status` and offers the native `open-secret-sheet` button beside Run.
+// A list the reply cut to fit says so, with Reveal for the file holding all of
+// it (reveal_line.js). A parse's files with no medium or that could not be
+// read are listed to exclude (exclude_box.js). Copy command asks the backend for the run's equivalent
 // command line and puts it on the clipboard. The sidebar's counts are this
 // session's latest run's. Every string a reply carries reaches the DOM
 // through textContent.
 import { BridgeError } from "./bridge.js";
+import { excludableFiles, mountExcludeBox } from "./exclude_box.js";
+import { APP_ACTIONS } from "./kind_actions.js";
 import { kindRows, outcomeLabel, tableFor } from "./outcome.js";
 import { cutNotice, mountRevealLine } from "./reveal_line.js";
 import {
@@ -56,17 +59,22 @@ export const RESUMES = "Run again: it resumes from the cache.";
 
 /**
  * @typedef {{kind: string, count: number, error?: boolean, action?: string}} Row
- * @typedef {{status: string, lines: readonly string[]}} TokenNote
+ * @typedef {{status: string, buttonLabel: string}} TokenNote
  * @typedef {{outcome: string, refusal: string, note: string, report: string,
  *   rows: {review: Row[], counts: Row[]},
  *   cut: {text: string, path: string | null} | null,
  *   tomlError: import("./run_shared.js").TomlError | null,
- *   token: TokenNote | null, undecided: number | null,
+ *   token: TokenNote | null,
+ *   excludable: string[],
+ *   undecided: number | null,
  *   stoppedAt?: string}} Shown
  * @typedef {{
  *   call: (action: string, request: object) => Promise<any>,
  *   ask: (action: string, request: object) => Promise<any>,
  *   folder: () => string | null,
+ *   excludes: () => string[],
+ *   exclude: (pattern: string) => Promise<void>,
+ *   openSettings: (target?: string) => void,
  *   record: (stage: string) => Record<string, any> | undefined,
  *   isStale: (stage: string) => boolean,
  *   blockReason: (stage: string) => string,
@@ -76,6 +84,7 @@ export const RESUMES = "Run again: it resumes from the cache.";
  *   refuse: (action: string, report: unknown) => void,
  *   copy: (text: string, done: string) => Promise<void>,
  *   checkToken: () => Promise<TokenNote | null>,
+ *   configureToken?: () => Promise<TokenNote | null>,
  *   now: () => number,
  *   timers: {setInterval: (fn: () => void, ms: number) => any,
  *     clearInterval: (handle: any) => void},
@@ -127,10 +136,15 @@ export function shownFromReply(stage, reply) {
       tomlError === null && reply.exit === 2 ? firstLine(reply.report) : "",
     note: "",
     report: reportText(String(reply.report), result),
-    rows: kindRows(table, result.kinds ?? result.counts),
+    rows: kindRows(
+      table,
+      result.kinds ?? result.counts,
+      stage === "parse" ? APP_ACTIONS.parse : {},
+    ),
     cut: cutNotice(result),
     tomlError,
     token: null,
+    excludable: excludableFiles(result),
     undecided: Number.isInteger(result.undecided) ? result.undecided : null,
   };
 }
@@ -153,6 +167,7 @@ export function shownFromError(stage, error) {
     cut: null,
     tomlError: null,
     token: null,
+    excludable: [],
     undecided: null,
   };
 }
@@ -188,6 +203,7 @@ export function mountRunView(doc, els, deps) {
   let generation = 0;
   const cutLine = mountRevealLine(els.cut, deps);
   const tomlErrorBox = mountTomlErrorBox(els.tomlError, deps);
+  const excludeBox = mountExcludeBox(doc, els.excludeBox, deps);
 
   /** @param {Shown | undefined} shown */
   function renderShown(shown) {
@@ -196,13 +212,32 @@ export function mountRunView(doc, els, deps) {
     const token = shown?.token ?? null;
     els.token.box.hidden = token === null;
     els.token.status.textContent = token?.status ?? "";
-    els.token.lines.textContent = token?.lines.join("\n") ?? "";
-    els.token.copy.hidden = (token?.lines.length ?? 0) === 0;
+    els.token.configure.textContent = token?.buttonLabel ?? "Set TMDb token…";
+    excludeBox.show(shown?.excludable ?? []);
+  }
+
+  function resolveFields() {
+    const spec = RUNS[/** @type {keyof typeof RUNS} */ (current)];
+    if (!current.startsWith("resolve-")) {
+      return spec.fields;
+    }
+    /** @type {Record<string, any>} */
+    const out = { ...spec.fields };
+    if (els.resolveRefresh?.checked) {
+      out.refresh = true;
+    }
+    if (els.resolveCacheOnly?.checked) {
+      out.cache_only = true;
+    }
+    return out;
   }
 
   function render() {
     const spec = RUNS[/** @type {keyof typeof RUNS} */ (current)];
-    const blocked = deps.blockReason(current);
+    const isResolve = current.startsWith("resolve-");
+    const cacheOnly = isResolve && Boolean(els.resolveCacheOnly?.checked);
+    const rawBlocked = deps.blockReason(current);
+    const blocked = current === "resolve-film" && cacheOnly ? "" : rawBlocked;
     const here = running !== null && running.stage === current;
     els.heading.textContent = spec.title;
     const line = statusLine(
@@ -214,6 +249,12 @@ export function mountRunView(doc, els, deps) {
     els.last.textContent = line.text;
     els.last.title = line.title;
     els.blocked.textContent = blocked;
+    if (els.blockedSettings) {
+      els.blockedSettings.hidden = blocked === "";
+    }
+    if (els.resolveOptions) {
+      els.resolveOptions.hidden = !isResolve;
+    }
     els.start.disabled = running !== null || blocked !== "";
     els.stop.disabled = !here;
     els.copy.disabled = running !== null;
@@ -234,7 +275,8 @@ export function mountRunView(doc, els, deps) {
    */
   async function runStage(stage) {
     const spec = RUNS[/** @type {keyof typeof RUNS} */ (stage)];
-    const request = { folder: deps.folder(), ...spec.fields };
+    const fields = resolveFields();
+    const request = { folder: deps.folder(), ...fields };
     try {
       const reply = await deps.call(spec.action, request);
       const shown = shownFromReply(stage, reply);
@@ -287,13 +329,15 @@ export function mountRunView(doc, els, deps) {
   }
 
   async function copyCommand() {
-    const spec = RUNS[/** @type {keyof typeof RUNS} */ (current)];
+    const stage = current;
+    const mine = generation;
+    const spec = RUNS[/** @type {keyof typeof RUNS} */ (stage)];
     const reply = await deps.ask("command-line", {
       folder: deps.folder(),
       run: spec.action,
-      fields: spec.fields,
+      fields: resolveFields(),
     });
-    if (reply === null) {
+    if (reply === null || mine !== generation || stage !== current) {
       return;
     }
     if (reply.exit !== 0) {
@@ -307,13 +351,43 @@ export function mountRunView(doc, els, deps) {
   els.start.addEventListener("click", run);
   els.stop.addEventListener("click", stop);
   els.copy.addEventListener("click", copyCommand);
-  els.token.copy.addEventListener("click", () =>
-    deps.copy(els.token.lines.textContent, "Copied the setup lines."),
+  els.blockedSettings?.addEventListener("click", () =>
+    deps.openSettings(current === "resolve-film" ? "token" : "lists"),
   );
+  els.resolveRefresh?.addEventListener("change", () => {
+    if (els.resolveRefresh.checked && els.resolveCacheOnly) {
+      els.resolveCacheOnly.checked = false;
+    }
+    render();
+  });
+  els.resolveCacheOnly?.addEventListener("change", () => {
+    if (els.resolveCacheOnly.checked && els.resolveRefresh) {
+      els.resolveRefresh.checked = false;
+    }
+    render();
+  });
+  els.token.configure.addEventListener("click", async () => {
+    const updated = await deps.configureToken?.();
+    if (updated !== null && updated !== undefined) {
+      const shown = results.get(current);
+      if (shown !== undefined) {
+        shown.token = updated;
+      }
+      render();
+    }
+  });
 
   return {
     /** @param {string} stage */
     show(stage) {
+      if (stage !== current) {
+        if (els.resolveRefresh) {
+          els.resolveRefresh.checked = false;
+        }
+        if (els.resolveCacheOnly) {
+          els.resolveCacheOnly.checked = false;
+        }
+      }
       current = stage;
       els.command.textContent = "";
       render();

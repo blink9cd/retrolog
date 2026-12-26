@@ -250,6 +250,7 @@ test("choosing the account export saves it for the service shown", async () => {
   await settle();
   assert.deepEqual(t.log.posted[0].request, {
     extensions: ACCOUNT_TYPES.letterboxd,
+    directories: true,
   });
   assert.deepEqual(t.log.saved[0].export, {
     goodreads: { account: "g.csv" },
@@ -447,12 +448,12 @@ test("probe's line names the round; restore's the backup chosen", async () => {
       "command-line",
       { folder: FOLDER, run: "probe", fields: { round: "round-003" } },
     ],
-    ["choose-file", { extensions: ["zip"] }],
+    ["choose-file", { extensions: ["zip"], directories: true }],
     [
       "command-line",
       { folder: FOLDER, run: "restore", fields: { backup: "/d/before.zip" } },
     ],
-    ["choose-file", { extensions: ["zip"] }],
+    ["choose-file", { extensions: ["zip"], directories: true }],
   ]);
   assert.equal(t.els.toolsCommand.textContent, "python -I retrolog_probe.py");
 });
