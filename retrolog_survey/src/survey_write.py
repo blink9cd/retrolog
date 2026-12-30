@@ -59,6 +59,16 @@ def _sync(descriptor: int) -> None:
         os.fsync(descriptor)
 
 
+def sync_fd(descriptor: int) -> None:
+    """Flush an open descriptor to durable storage (`F_FULLFSYNC` on macOS, else fsync)."""
+    _sync(descriptor)
+
+
+def sync_folder(folder: Path) -> None:
+    """Flush directory entry changes in *folder* to durable storage on POSIX."""
+    _sync_folder(folder)
+
+
 def describe_error(error: Exception) -> str:
     """``Class: reason`` for a report, never a path.
 

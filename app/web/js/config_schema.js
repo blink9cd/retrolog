@@ -93,11 +93,29 @@ const ENTRY_KEYS = Object.freeze({
 });
 
 /**
+ * Format a structured path segment array for display.
+ * @param {Array<string | number>} path
+ * @returns {string}
+ */
+function formatPath(path) {
+  let out = "";
+  for (const seg of path) {
+    if (typeof seg === "number") {
+      out += `[${seg}]`;
+    } else {
+      const formatted = seg.includes(".") ? JSON.stringify(seg) : seg;
+      out = out === "" ? formatted : `${out}.${formatted}`;
+    }
+  }
+  return out;
+}
+
+/**
  * Append unknown keys found on a plain object table.
- * @param {string[]} found
+ * @param {Array<{label: string, path: Array<string | number>}>} found
  * @param {unknown} target
  * @param {Set<string>} allowed
- * @param {string} prefix
+ * @param {Array<string | number>} prefix
  */
 function collectUnknown(found, target, allowed, prefix) {
   if (target === null || typeof target !== "object" || Array.isArray(target)) {
@@ -105,24 +123,25 @@ function collectUnknown(found, target, allowed, prefix) {
   }
   for (const key of Object.keys(target)) {
     if (!allowed.has(key)) {
-      found.push(prefix === "" ? key : `${prefix}.${key}`);
+      const path = [...prefix, key];
+      found.push({ label: formatPath(path), path });
     }
   }
 }
 
 /**
  * Append unknown keys inside an array of entry tables.
- * @param {string[]} found
+ * @param {Array<{label: string, path: Array<string | number>}>} found
  * @param {unknown} list
  * @param {Set<string>} allowed
- * @param {string} prefix
+ * @param {Array<string | number>} prefix
  */
 function collectUnknownList(found, list, allowed, prefix) {
   if (!Array.isArray(list)) {
     return;
   }
   list.forEach((entry, idx) =>
-    collectUnknown(found, entry, allowed, `${prefix}[${idx}]`),
+    collectUnknown(found, entry, allowed, [...prefix, idx]),
   );
 }
 
@@ -130,33 +149,30 @@ function collectUnknownList(found, list, allowed, prefix) {
  * Detect unknown keys in a parsed config dict for `name`.
  * @param {"rules" | "overrides" | "export"} name
  * @param {Record<string, any> | null} config
- * @returns {string[]}
+ * @returns {Array<{label: string, path: Array<string | number>}>}
  */
 export function detectUnknownKeys(name, config) {
   if (config === null || typeof config !== "object" || Array.isArray(config)) {
     return [];
   }
   const tables = ALLOWED_KEYS[name];
-  /** @type {string[]} */
+  /** @type {Array<{label: string, path: Array<string | number>}>} */
   const found = [];
   for (const [prefix, allowed] of Object.entries(tables)) {
     const target = prefix === "" ? config : config[prefix];
-    collectUnknown(found, target, allowed, prefix);
+    collectUnknown(found, target, allowed, prefix === "" ? [] : [prefix]);
   }
   if (name === "rules") {
-    collectUnknownList(found, config.terms, ENTRY_KEYS.rules.terms, "terms");
-    collectUnknownList(
-      found,
-      config.overrides,
-      ENTRY_KEYS.rules.overrides,
+    collectUnknownList(found, config.terms, ENTRY_KEYS.rules.terms, ["terms"]);
+    collectUnknownList(found, config.overrides, ENTRY_KEYS.rules.overrides, [
       "overrides",
-    );
+    ]);
   } else if (name === "overrides") {
     collectUnknownList(
       found,
       config.overrides,
       ENTRY_KEYS.overrides.overrides,
-      "overrides",
+      ["overrides"],
     );
   } else {
     for (const svc of ["letterboxd", "goodreads"]) {
@@ -166,50 +182,42 @@ export function detectUnknownKeys(name, config) {
         typeof section === "object" &&
         !Array.isArray(section)
       ) {
-        collectUnknown(
-          found,
-          section.cutoff,
-          ENTRY_KEYS.export.cutoff,
-          `${svc}.cutoff`,
-        );
-        collectUnknownList(
-          found,
-          section.omit,
-          ENTRY_KEYS.export.omit,
-          `${svc}.omit`,
-        );
+        collectUnknown(found, section.cutoff, ENTRY_KEYS.export.cutoff, [
+          svc,
+          "cutoff",
+        ]);
+        collectUnknownList(found, section.omit, ENTRY_KEYS.export.omit, [
+          svc,
+          "omit",
+        ]);
       }
     }
   }
-  return found.sort();
+  return found.sort((a, b) => a.label.localeCompare(b.label));
 }
 
 /**
- * Return a copy of `config` with the dotted/indexed key `path` removed.
+ * Return a copy of `config` with the key at segment array `path` removed.
  * @param {Record<string, any>} config
- * @param {string} path
+ * @param {Array<string | number>} path
  * @returns {Record<string, any>}
  */
 export function removeUnknownKey(config, path) {
-  const parts = path.split(".");
   /** @param {any} node @param {number} idx @returns {any} */
   function strip(node, idx) {
+    const seg = path[idx];
+    if (typeof seg === "number") {
+      if (!Array.isArray(node) || seg < 0 || seg >= node.length) {
+        return node;
+      }
+      const nextList = node.slice();
+      nextList[seg] = strip(node[seg], idx + 1);
+      return nextList;
+    }
     if (node === null || typeof node !== "object" || Array.isArray(node)) {
       return node;
     }
-    const seg = parts[idx];
-    const match = /^([a-z_]+)\[([0-9]+)\]$/.exec(seg);
-    if (match !== null) {
-      const list = node[match[1]];
-      const at = Number(match[2]);
-      if (!Array.isArray(list) || at >= list.length) {
-        return { ...node };
-      }
-      const nextList = list.slice();
-      nextList[at] = strip(list[at], idx + 1);
-      return { ...node, [match[1]]: nextList };
-    }
-    if (idx === parts.length - 1) {
+    if (idx === path.length - 1) {
       const next = { ...node };
       delete next[seg];
       return next;

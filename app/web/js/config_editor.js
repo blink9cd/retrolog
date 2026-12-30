@@ -161,13 +161,13 @@ export function mountConfigEditor(doc, box, deps) {
     const keys = detectUnknownKeys(active, baseConfig);
     unknownBox.hidden = keys.length === 0;
     unknownBox.replaceChildren(
-      ...keys.map((key) => {
+      ...keys.map((entry) => {
         const btn = doc.createElement("button");
         btn.type = "button";
-        btn.textContent = `Remove unknown key: ${key}`;
+        btn.textContent = `Remove unknown key: ${entry.label}`;
         btn.addEventListener("click", () => {
           if (baseConfig !== null) {
-            baseConfig = removeUnknownKey(baseConfig, key);
+            baseConfig = removeUnknownKey(baseConfig, entry.path);
             renderUnknownKeys();
           }
         });
@@ -246,11 +246,13 @@ export function mountConfigEditor(doc, box, deps) {
       clearState();
       targetFile = name;
       loadedFolder = folder;
+      heading.textContent = `Edit ${name}.toml`;
       saveBtn.disabled = true;
       openBtn.hidden = false;
       revealBtn.hidden = false;
       setError(String(reply.report ?? "").trim());
       box.hidden = false;
+      heading.focus();
       return;
     }
     active = name;

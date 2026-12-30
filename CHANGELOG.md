@@ -1,5 +1,32 @@
 # Changelog
 
+## 0.5.2 - 2026-12-29
+
+### Fixed
+
+- `app`: active `run-probe` and `run-restore` jobs can now be canceled from Stop, project
+  switches, Close, and service switches; `review_page_line` guards against double-clicks and
+  stale view switches during `run-review-page`; `review_pane.apply` still calls `afterApply`
+  when switching mediums within the same project; `run_view` guards the TMDb token-sheet
+  callback against project resets; `config_schema` removes quoted dotted TOML keys via
+  structured segment paths; and `config_editor` updates its heading on `read-config` errors.
+- `rl_app`: backend file reads now verify regular files with `O_NONBLOCK` (`rl_files`),
+  `review-save` with `merge = true` locks a sibling lock file and refuses corrupt, oversized,
+  non-regular, or mismatched saved-answers files instead of wiping other pages, `read-config`
+  bounds returned error strings, `read-export-review` truncates oversized single entries
+  instead of returning an empty page, and `rl_tools` verifies `retrolog_bootstrap.__file__`.
+- `retrolog_resolve` and `retrolog_export`: wrapped `DictReader` in `csv_field_limit()` so
+  CSV cells past 131,072 characters load cleanly.
+- `retrolog_survey`: `_write_images` checks for Windows directory junctions alongside
+  symlinks, `compare_converters` reports a missing `textutil` binary as `absent`,
+  `default_soffice_candidates` includes Windows Program Files paths, `_unreadable_dir_entry`
+  handles `exc.filename is None`, and `survey_lines` recognizes common BMP rating symbols.
+- `retrolog_parse`, `retrolog_resolve`, `retrolog_export`, `retrolog_review`, and `rl_app`:
+  schema version checks now reject float `1.0`, `parse_rules` matches glyph font names
+  case-insensitively, `retrolog_init` caps `--timeout` at 3600 seconds, `retrolog_review`
+  flushes and fsyncs before hard-linking new files, rejects NUL in review titles, and gives
+  Blob download URLs a 10-second revocation window.
+
 ## 0.5.1 - 2026-12-26
 
 ### Fixed

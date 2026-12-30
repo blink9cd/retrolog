@@ -51,18 +51,21 @@ EXIT_WRITTEN: Final = 0
 EXIT_EXISTS: Final = 1
 EXIT_REFUSED: Final = 2
 _DEFAULT_TIMEOUT_SECONDS: Final = 30.0
+_MAX_TIMEOUT_SECONDS: Final = 3600.0
 
 
 def _seconds(value: str) -> float:
-    """Parse a positive, finite timeout in seconds."""
+    """Parse a positive, finite timeout in seconds up to 3600."""
     try:
         parsed = float(value)
     except ValueError:
         raise argparse.ArgumentTypeError(
             f"not a positive number of seconds: {value!r}"
         ) from None
-    if not math.isfinite(parsed) or parsed <= 0:
-        raise argparse.ArgumentTypeError(f"not a positive number of seconds: {value!r}")
+    if not math.isfinite(parsed) or parsed <= 0 or parsed > _MAX_TIMEOUT_SECONDS:
+        raise argparse.ArgumentTypeError(
+            f"not a positive number of seconds up to {_MAX_TIMEOUT_SECONDS:g}: {value!r}"
+        )
     return parsed
 
 

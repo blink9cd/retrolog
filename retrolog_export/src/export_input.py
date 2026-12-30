@@ -32,6 +32,7 @@ from resolve_columns import (
     LINE_CELL,
     RESOLVE_COLUMNS,
     YEAR_CELL,
+    csv_field_limit,
     is_tmdb_id,
 )
 from resolve_isbn import isbn13_or_none
@@ -182,7 +183,7 @@ def _read_csv(path: Path, csv_file: _CsvFile) -> list[ResolvedRow]:
     """
     name = csv_file.name
     try:
-        with path.open(encoding="utf-8", newline="") as handle:
+        with path.open(encoding="utf-8", newline="") as handle, csv_field_limit():
             # strict: resolve writes plain CSV, so a stray or unclosed quote is damage.
             reader = csv.DictReader(handle, strict=True)
             if tuple(reader.fieldnames or ()) != INPUT_COLUMNS:

@@ -45,6 +45,12 @@ class ClassifyTest(unittest.TestCase):
             survey_lines.find_emoji(text), ("U+1F300", "U+1FAFF", "U+1F300")
         )
 
+    def test_find_emoji_recognizes_common_bmp_rating_symbols(self) -> None:
+        self.assertEqual(
+            survey_lines.find_emoji("\u2605 \u2606 \u2665 \u2b50"),
+            ("U+2605", "U+2606", "U+2665", "U+2B50"),
+        )
+
     def test_symbol_fonts_are_casefolded(self) -> None:
         self.assertIn("wingdings 2", survey_lines.SYMBOL_FONTS)
         self.assertTrue(all(f == f.casefold() for f in survey_lines.SYMBOL_FONTS))

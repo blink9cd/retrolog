@@ -24,6 +24,7 @@ from types import MappingProxyType
 
 import rl_bounds
 import rl_errors
+import rl_files
 import rl_json
 import rl_tools
 import survey_guard
@@ -156,7 +157,7 @@ def project_from_json(folder: Path, value: object) -> Project:
             f"project: unknown key {rl_json.shown(unknown[0])}"
         )
     schema = value.get("schema")
-    if isinstance(schema, bool) or schema != SCHEMA:
+    if type(schema) is not int or schema != SCHEMA:
         raise rl_errors.RequestError(f"project: schema must be {SCHEMA}")
     return Project(
         folder=folder,
@@ -262,11 +263,12 @@ def check_location(folder: Path, lists: Path | None) -> None:
         _refuse_inside_lists(folder, lists)
 
 
-def _read_project_file(path: Path) -> object:
+def read_project_file(path: Path) -> object:
     """`project.json`'s parsed value, or RequestError naming the file."""
     try:
-        with path.open("rb") as stream:
-            data = stream.read(MAX_PROJECT_FILE_BYTES + 1)
+        data = rl_files.read_regular_bounded(
+            path, MAX_PROJECT_FILE_BYTES + 1, follow_symlinks=False
+        )
     except OSError as exc:
         raise rl_errors.RequestError(
             f"could not read {PROJECT_FILE}: {survey_write.describe_error(exc)}"
@@ -300,7 +302,7 @@ def open_project(folder: Path) -> Project:
     path = root / PROJECT_FILE
     if path.exists() or path.is_symlink():
         path = inside_project(Project(folder=root), Path(PROJECT_FILE))
-        project = project_from_json(root, _read_project_file(path))
+        project = project_from_json(root, read_project_file(path))
         check_project_size(project, f"{PROJECT_FILE} is too large to open")
     elif _adoptable(root):
         project = Project(folder=root, adopted=True)
@@ -384,10 +386,10 @@ def new_project(folder: Path, lists: str | None) -> Project:
     return project
 
 
-def file_sha256(path: Path) -> str:
-    """The SHA-256 of the file at `path`, as lowercase hex, read in chunks."""
+def file_sha256(path: Path, *, follow_symlinks: bool = True) -> str:
+    """The SHA-256 of the verified regular file at `path`, as lowercase hex, read in chunks."""
     digest = hashlib.sha256()
-    with path.open("rb") as stream:
+    with rl_files.open_regular_read(path, follow_symlinks=follow_symlinks) as stream:
         for chunk in iter(lambda: stream.read(_HASH_CHUNK), b""):
             digest.update(chunk)
     return digest.hexdigest()

@@ -76,7 +76,7 @@ def validate_toml(name: TomlName, text: str) -> str | None:
     return None
 
 
-def _read_bounded_bytes(path: Path) -> bytes | str:
+def read_bounded_bytes(path: Path) -> bytes | str:
     """Open `path` without following a final link, verify it is regular, and read bounded bytes."""
     try:
         data = rl_files.read_regular_bounded(path, MAX_TOML_BYTES + 1)
@@ -107,7 +107,7 @@ def check_project_toml(folder: Path, name: TomlName) -> str | None:
         return str(exc)
     if resolved != root and root not in resolved.parents:
         return "resolves outside the project folder"
-    data = _read_bounded_bytes(resolved)
+    data = read_bounded_bytes(resolved)
     if isinstance(data, str):
         return data
     try:

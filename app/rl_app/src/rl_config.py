@@ -19,6 +19,7 @@ from collections.abc import Mapping
 from types import MappingProxyType
 from typing import Final, Literal, cast
 
+import rl_bounds
 import rl_envelope
 import rl_errors
 import rl_lines
@@ -253,7 +254,7 @@ def read_config(request: rl_request.Request) -> rl_envelope.Answer:
             },
         )
     resolved = rl_project.inside_project(project, rl_toml.toml_file(name))
-    data = rl_toml._read_bounded_bytes(resolved)
+    data = rl_toml.read_bounded_bytes(resolved)
     if isinstance(data, str):
         raise RequestError(f"{rl_toml.toml_file(name)}: {data}")
     try:
@@ -270,7 +271,7 @@ def read_config(request: rl_request.Request) -> rl_envelope.Answer:
             result={
                 "exists": True,
                 "valid": False,
-                "error": str(exc),
+                "error": rl_bounds.bounded_reason(str(exc)),
                 "config": None,
                 "has_comments": comments,
             },
@@ -282,7 +283,7 @@ def read_config(request: rl_request.Request) -> rl_envelope.Answer:
         result={
             "exists": True,
             "valid": error is None,
-            "error": error,
+            "error": None if error is None else rl_bounds.bounded_reason(error),
             "config": _to_json_value(parsed),
             "has_comments": comments,
         },

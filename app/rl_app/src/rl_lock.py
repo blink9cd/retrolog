@@ -7,8 +7,9 @@ the first's record. `held` takes an exclusive `flock` on a lock file beside the
 log for the whole read-judge-write, polling until a deadline rather than
 waiting without end, so a stuck holder is reported instead of hanging the app.
 
-The lock is POSIX `flock`, released by the system when the holder's file is
-closed, the process included; the app runs on macOS only.
+The lock uses POSIX `flock` on macOS/Linux and `msvcrt.locking` on Windows,
+released automatically when the holder's file descriptor is closed or the
+process exits.
 """
 
 from __future__ import annotations

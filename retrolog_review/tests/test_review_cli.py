@@ -291,6 +291,39 @@ class OverridesModeTest(CliCase):
             str(self.out),
         )
 
+    def test_write_new_flushes_syncs_links_and_syncs_folder(self) -> None:
+        target = self.base / "durable.toml"
+        data = b"schema = 1\n"
+        events: list[str] = []
+        real_sync_fd = retrolog_review.sync_fd
+        real_link = os.link
+        real_sync_folder = retrolog_review.sync_folder
+
+        def _rec_sync_fd(fd: int) -> None:
+            self.assertEqual(os.fstat(fd).st_size, len(data))
+            events.append("sync_fd")
+            real_sync_fd(fd)
+
+        def _rec_link(src: object, dst: object) -> None:
+            events.append("link")
+            real_link(str(src), str(dst))
+
+        def _rec_sync_folder(folder: Path) -> None:
+            self.assertEqual(folder, target.parent)
+            events.append("sync_folder")
+            real_sync_folder(folder)
+
+        with (
+            mock.patch.object(retrolog_review, "sync_fd", side_effect=_rec_sync_fd),
+            mock.patch.object(os, "link", side_effect=_rec_link),
+            mock.patch.object(
+                retrolog_review, "sync_folder", side_effect=_rec_sync_folder
+            ),
+        ):
+            retrolog_review.write_new(target, data)
+        self.assertEqual(events, ["sync_fd", "link", "sync_folder"])
+        self.assertEqual(target.read_bytes(), data)
+
     def test_overrides_are_written_and_counted(self) -> None:
         code, out, err = self.overrides()
         self.assertEqual((code, err), (EXIT_OK, ""))

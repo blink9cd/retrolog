@@ -262,7 +262,7 @@ class TestReadExportReviewAction(ExportReviewCase):
                 },
             )
         self.assertEqual(reply["exit"], 0)
-        self.assertTrue(reply["result"]["truncated"])
+        self.assertGreater(reply["result"]["total_pages"], 1)
         self.assertLess(len(reply["result"]["entries"]), 5)
 
     def test_round_export_includes_review_entries(self) -> None:

@@ -30,10 +30,13 @@ class NotRegularFileError(OSError):
     """Raised when an opened path is not a regular file."""
 
 
-def open_regular_fd(path: Path, flags: int, mode: int = 0o600) -> int:
-    """Open `path` without following a final link or blocking, and verify it is regular."""
+def open_regular_fd(
+    path: Path, flags: int, mode: int = 0o600, *, follow_symlinks: bool = False
+) -> int:
+    """Open `path` without blocking, optionally refusing final symlinks, and verify regular."""
+    open_flags = flags | NON_BLOCK | (0 if follow_symlinks else NO_FOLLOW)
     try:
-        descriptor = os.open(path, flags | NO_FOLLOW | NON_BLOCK, mode)
+        descriptor = os.open(path, open_flags, mode)
     except PermissionError:
         if path.is_dir():  # pragma: only-on win32
             raise NotRegularFileError("is not a regular file") from None
@@ -49,9 +52,9 @@ def open_regular_fd(path: Path, flags: int, mode: int = 0o600) -> int:
     return descriptor
 
 
-def open_regular_read(path: Path) -> BinaryIO:
+def open_regular_read(path: Path, *, follow_symlinks: bool = False) -> BinaryIO:
     """Open `path` read-only as a verified regular file."""
-    descriptor = open_regular_fd(path, os.O_RDONLY)
+    descriptor = open_regular_fd(path, os.O_RDONLY, follow_symlinks=follow_symlinks)
     try:
         return os.fdopen(descriptor, "rb")
     except BaseException:
@@ -59,7 +62,9 @@ def open_regular_read(path: Path) -> BinaryIO:
         raise
 
 
-def read_regular_bounded(path: Path, max_bytes: int) -> bytes:
+def read_regular_bounded(
+    path: Path, max_bytes: int, *, follow_symlinks: bool = False
+) -> bytes:
     """Read at most `max_bytes` from `path`, verifying it is a regular file."""
-    with open_regular_read(path) as stream:
+    with open_regular_read(path, follow_symlinks=follow_symlinks) as stream:
         return stream.read(max_bytes)

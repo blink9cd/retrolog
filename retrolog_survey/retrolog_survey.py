@@ -13,6 +13,7 @@ import argparse
 import enum
 import json
 import math
+import os
 import shutil
 import sys
 import tempfile
@@ -200,18 +201,43 @@ def _image_files(files: Sequence[survey_report.FileSurvey]) -> dict[str, bytes]:
     return named
 
 
+def _is_link_or_junction(path: Path) -> bool:
+    """Whether ``path`` is a symbolic link or a Windows directory junction."""
+    return path.is_symlink() or (
+        hasattr(os.path, "isjunction") and os.path.isjunction(path)
+    )
+
+
+def _remove_link_or_junction(path: Path) -> None:
+    """Remove a symbolic link or Windows directory junction without following it."""
+    if os.path.isjunction(path):
+        path.rmdir()
+        return
+    try:
+        path.unlink()
+    except PermissionError:
+        if os.name == "nt":
+            path.rmdir()
+            return
+        raise
+
+
 def _write_images(out: Path, named: Mapping[str, bytes]) -> None:
     """Write each image into ``out/images``, removing files an earlier run left there.
 
-    A link in place of the folder is removed, not followed, so nothing is written or
-    deleted outside ``out``.
+    A link or junction in place of the folder is removed, not followed, so nothing is
+    written or deleted outside ``out``.
     """
     folder = out / _IMAGES
-    if folder.is_symlink():
-        folder.unlink()
+    if _is_link_or_junction(folder):
+        _remove_link_or_junction(folder)
     if folder.is_dir():
         for stale in folder.iterdir():
-            if stale.name not in named and not stale.is_dir():
+            if (
+                stale.name not in named
+                and not _is_link_or_junction(stale)
+                and not stale.is_dir()
+            ):
                 stale.unlink()
     elif named:
         folder.mkdir()

@@ -184,6 +184,10 @@ class LoadOverridesTest(unittest.TestCase):
                 message = self._refusal(override_toml(f"{base}{key} = {value}"))
                 self.assertIn(f"overrides[0].{key}: must be", message)
 
+    def test_float_schema_is_refused(self) -> None:
+        message = self._refusal(b"schema = 1.0\n")
+        self.assertIn("schema", message)
+
     def test_override_file_without_line_is_refused(self) -> None:
         body = _FILM + 'tmdb_id = "1"\nfile = "10/seen.txt"'
         self.assertIn(

@@ -146,7 +146,7 @@ class TestCheckProjectToml(fx.FolderCase):
     def test_open_refuses_final_symlink_without_following(self) -> None:
         link = self.project.folder / "overrides.toml"
         link.symlink_to(self.project.folder / "rules.toml")
-        result = rl_toml._read_bounded_bytes(link)
+        result = rl_toml.read_bounded_bytes(link)
         self.assertIsInstance(result, str)
         self.assertIn("OSError", str(result))
 

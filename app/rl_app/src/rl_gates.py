@@ -36,6 +36,7 @@ from typing import TypeGuard
 import export_select
 import rl_bounds
 import rl_errors
+import rl_files
 import rl_handover_log
 import rl_lines
 import rl_project
@@ -140,8 +141,7 @@ def _round_record(
 def _record_bytes(path: Path) -> bytes | None:
     """`round.json`'s bytes, or None when it is missing, unreadable, or oversize."""
     try:
-        with path.open("rb") as stream:
-            data = stream.read(rl_results.MAX_RESULT_BYTES + 1)
+        data = rl_files.read_regular_bounded(path, rl_results.MAX_RESULT_BYTES + 1)
     except OSError:
         return None
     return data if len(data) <= rl_results.MAX_RESULT_BYTES else None
@@ -286,7 +286,7 @@ def _file_fault(folder: Path, entry: rl_handover_log.FileEntry) -> str | None:
     if not path.is_file():
         return f"{entry.name} is missing from the round"
     try:
-        same = rl_project.file_sha256(path) == entry.sha256
+        same = rl_project.file_sha256(path, follow_symlinks=False) == entry.sha256
     except OSError:
         return f"{entry.name} cannot be read"
     return None if same else f"{entry.name} has changed since the round wrote it"

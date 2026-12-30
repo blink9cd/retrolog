@@ -20,6 +20,7 @@ so a result can be written into a report as is.
 
 from __future__ import annotations
 
+import os
 import shutil
 import subprocess
 import sys
@@ -85,8 +86,15 @@ class ConversionResult:
     features: frozenset[str]
 
 
-def default_soffice_candidates() -> tuple[Path, ...]:
-    """Where LibreOffice's app bundle puts ``soffice``: system-wide, then per-user."""
+def default_soffice_candidates(platform: str = sys.platform) -> tuple[Path, ...]:
+    """Where LibreOffice puts ``soffice``: macOS app bundles or Windows Program Files."""
+    if platform == "win32":
+        bases = (os.environ.get("ProgramFiles"), os.environ.get("ProgramFiles(x86)"))
+        return tuple(
+            Path(base) / "LibreOffice" / "program" / "soffice.exe"
+            for base in bases
+            if base
+        )
     return (
         _SYSTEM_APPLICATIONS / _SOFFICE_IN_APPLICATIONS,
         Path.home() / "Applications" / _SOFFICE_IN_APPLICATIONS,
@@ -252,12 +260,13 @@ def compare_converters(
     soffice: Path | None,
     max_uncompressed: int,
     timeout: float,
+    which: Callable[[str], str | None] | None = None,
 ) -> tuple[ConversionResult, ...]:
     """Convert a copy of ``src`` with textutil and LibreOffice; return both results.
 
     ``src`` is copied to ``workdir/in/`` first and only the copy is converted. The
-    results come back in a fixed order, textutil then LibreOffice; LibreOffice's is
-    ``absent`` when ``soffice`` is None.
+    results come back in a fixed order, textutil then LibreOffice; either is
+    ``absent`` when its executable is not found.
 
     ``workdir`` belongs to the caller, who creates it and removes it afterward: it
     holds the copy, both outputs, and LibreOffice's private profile. It may be reused;
@@ -266,7 +275,14 @@ def compare_converters(
     copy = _fresh_dir(workdir / "in") / src.name
     shutil.copyfile(src, copy)
     job = _Job(src, copy, workdir, run, max_uncompressed, timeout)
-    textutil = _run_converter(job, "textutil", _textutil_argv)
+    check_which = (
+        (shutil.which if run is real_run else None) if which is None else which
+    )
+    textutil = (
+        ConversionResult("textutil", "absent", "", frozenset())
+        if check_which is not None and check_which("textutil") is None
+        else _run_converter(job, "textutil", _textutil_argv)
+    )
     if soffice is None:
         return textutil, ConversionResult("libreoffice", "absent", "", frozenset())
     return textutil, _run_converter(job, "libreoffice", partial(_soffice_argv, soffice))

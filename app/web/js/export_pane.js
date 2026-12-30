@@ -162,7 +162,10 @@ export function mountExportPane(doc, els, deps) {
         folder: deps.folder,
         service: () => service,
         round: () => handover.round(),
-        setRunning: deps.setRunning,
+        setRunning: (active) => {
+          deps.setRunning(active);
+          els.stop.disabled = !(running || tools?.isRunning());
+        },
         viewCheck: sameView,
       })
     : null;
@@ -204,7 +207,7 @@ export function mountExportPane(doc, els, deps) {
     for (const button of [els.dry, els.round, els.test, els.freshRun]) {
       button.disabled = running;
     }
-    els.stop.disabled = !running;
+    els.stop.disabled = !(running || tools?.isRunning());
     handover.listRounds();
     els.fresh.hidden = !handover.handedOver();
     renderShown(results.get(service));
@@ -369,11 +372,12 @@ export function mountExportPane(doc, els, deps) {
     render,
     run,
     handover,
-    /** Stop the export in flight, if any; its call then ends `canceled`. */
+    /** Stop the export, probe, or restore in flight, if any; its call then ends `canceled`. */
     async stop() {
       if (running) {
         await deps.ask("cancel", {});
       }
+      await tools?.stop();
     },
     /**
      * The sidebar's counts for `stage`: this session's latest run's, or "".
@@ -385,6 +389,7 @@ export function mountExportPane(doc, els, deps) {
     },
     /** @param {string} next "letterboxd" or "goodreads" */
     show(next) {
+      tools?.stop();
       view += 1;
       service = next;
       els.command.textContent = "";

@@ -58,6 +58,9 @@ _MIN_GROUPED_TESTS_BY_FILE: dict[str, int] = {
     "test_rl_export_review.py": 6,
     "test_rl_tools_run.py": 11,
     "test_rl_recovery.py": 5,
+    "test_rl_pro_review_r1.py": 5,
+    "test_rl_pro_review_r2.py": 4,
+    "test_rl_pro_review_r4.py": 7,
 }
 
 
@@ -174,6 +177,9 @@ class TestProjectRoot(unittest.TestCase):
     """The retrolog project is found by searching upward for the tools' bootstrap."""
 
     def test_this_tool_finds_its_project(self) -> None:
+        self.assertEqual(
+            rl_tools.find_project(Path(rl_tools.__file__).resolve()), rl_tools.PROJECT
+        )
         self.assertTrue((rl_tools.TOOLS / "retrolog_bootstrap").is_dir())
 
     def test_a_tree_without_one_is_a_clear_exit(self) -> None:

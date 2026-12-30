@@ -1,11 +1,12 @@
 """Tests for survey_convert: converting a .doc copy and comparing what each converter kept."""
 
+import os
 import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from pathlib import Path
 from unittest import mock
 
@@ -104,13 +105,28 @@ class LocateSofficeTest(_TempDirCase):
         self.assertIsNone(found)
 
     def test_default_candidates_are_app_bundles(self) -> None:
-        defaults = survey_convert.default_soffice_candidates()
+        defaults = survey_convert.default_soffice_candidates("darwin")
         self.assertEqual(len(defaults), 2)
         for path in defaults:
             self.assertEqual(
                 path.parts[-4:], ("LibreOffice.app", "Contents", "MacOS", "soffice")
             )
         self.assertEqual(defaults[1].parents[3], Path.home() / "Applications")
+
+    def test_default_candidates_windows_program_files(self) -> None:
+        env = {
+            "ProgramFiles": r"C:\Program Files",
+            "ProgramFiles(x86)": r"C:\Program Files (x86)",
+        }
+        with mock.patch.dict(os.environ, env, clear=False):
+            defaults = survey_convert.default_soffice_candidates("win32")
+        self.assertEqual(len(defaults), 2)
+        self.assertTrue(
+            all(
+                path.parts[-3:] == ("LibreOffice", "program", "soffice.exe")
+                for path in defaults
+            )
+        )
 
     def test_default_candidates_used_when_none(self) -> None:
         present = self.root / "soffice"
@@ -170,7 +186,11 @@ class CompareConvertersTest(_TempDirCase):
         self.workdir.mkdir()
 
     def _compare(
-        self, run: survey_convert.Runner, soffice: Path | None = None
+        self,
+        run: survey_convert.Runner,
+        soffice: Path | None = None,
+        *,
+        which: Callable[[str], str | None] = lambda name: f"/usr/bin/{name}",
     ) -> tuple[survey_convert.ConversionResult, ...]:
         return survey_convert.compare_converters(
             self.src,
@@ -179,7 +199,18 @@ class CompareConvertersTest(_TempDirCase):
             soffice=soffice,
             max_uncompressed=_MAX_UNCOMPRESSED,
             timeout=_TIMEOUT,
+            which=which,
         )
+
+    def test_textutil_absent_reports_absent(self) -> None:
+        runner = FakeRunner(self.prepared)
+        textutil, libreoffice = self._compare(runner, which=lambda _name: None)
+        self.assertEqual(
+            textutil,
+            survey_convert.ConversionResult("textutil", "absent", "", frozenset()),
+        )
+        self.assertEqual(libreoffice.status, "absent")
+        self.assertEqual(runner.calls, [])
 
     def test_soffice_absent(self) -> None:
         runner = FakeRunner(self.prepared)

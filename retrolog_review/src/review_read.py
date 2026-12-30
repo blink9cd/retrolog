@@ -242,7 +242,9 @@ def _check_entry(where: str, value: object, medium: str) -> dict[str, object]:
         raise ReviewError(f"{where}.medium: must be book or film")
     if medium not in ("all", entry_medium):
         raise ReviewError(f"{where}.medium: outside the review's medium")
-    _string(f"{where}.title", table["title"])
+    title = _string(f"{where}.title", table["title"])
+    if "\u0000" in title:
+        raise ReviewError(f"{where}.title: must not contain a NUL character")
     _string(f"{where}.detail", table["detail"])
     _check_rows(f"{where}.rows", table["rows"], kind in DECIDABLE_KINDS)
     candidates = _list(f"{where}.candidates", table["candidates"])
@@ -261,7 +263,7 @@ def _document(data: bytes) -> dict[str, object]:
         if key not in document:
             raise ReviewError(f"{key}: missing")
     version = document["schema_version"]
-    if isinstance(version, bool) or version != _SCHEMA_VERSION:
+    if type(version) is not int or version != _SCHEMA_VERSION:
         raise ReviewError(
             f"schema_version: this version reads schema_version {_SCHEMA_VERSION} only"
         )

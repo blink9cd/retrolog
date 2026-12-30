@@ -412,20 +412,21 @@ export function mountHandoverView(doc, els, deps) {
     if (folder === null) {
       return;
     }
+    const current = sameView();
     const answer = await deps.ask("confirm", {
       title: "Move handovers.json aside?",
       message:
         "The unreadable handovers.json will be renamed to a backup file in the project folder so a fresh log can start.",
       confirm: "Move Aside",
     });
-    if (answer?.confirmed !== true) {
+    if (answer?.confirmed !== true || !current() || folder !== deps.folder()) {
       return;
     }
     const reply = await deps.ask("recover-project", {
       folder,
       op: "move-handovers-aside",
     });
-    if (reply === null) {
+    if (reply === null || !current() || folder !== deps.folder()) {
       return;
     }
     if (reply.exit !== 0) {

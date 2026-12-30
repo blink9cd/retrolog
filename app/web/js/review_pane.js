@@ -96,18 +96,18 @@ export function mountReviewPane(els, deps) {
   const say = (/** @type {string} */ text) => {
     els.status.textContent = text;
   };
-  const pageLine = mountReviewPageLine(els.page, els.pageLine, {
-    ...deps,
-    say,
-  });
-  const tomlErrorBox = els.tomlError
-    ? mountTomlErrorBox(els.tomlError, deps)
-    : null;
-
   const sameView = viewCheck(
     () => shown,
     () => project,
   );
+  const pageLine = mountReviewPageLine(els.page, els.pageLine, {
+    ...deps,
+    say,
+    viewCheck: sameView,
+  });
+  const tomlErrorBox = els.tomlError
+    ? mountTomlErrorBox(els.tomlError, deps)
+    : null;
 
   /** Cancel any scheduled autosave timer and drop the pending request. */
   function clearPending() {
@@ -413,7 +413,11 @@ export function mountReviewPane(els, deps) {
     if (guard !== applyGuard) {
       return;
     }
+    const projectAtStart = project;
     const reply = await sendApply(request);
+    if (reply !== null && reply.exit === 0 && projectAtStart === project) {
+      deps.afterApply(reply.result);
+    }
     if (!current()) {
       return;
     }
@@ -435,7 +439,6 @@ export function mountReviewPane(els, deps) {
     }
     tomlErrorBox?.show(null);
     say(appliedText(reply.result));
-    deps.afterApply(reply.result);
     els.rerun.hidden = false;
   }
 

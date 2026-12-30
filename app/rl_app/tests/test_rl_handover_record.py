@@ -392,9 +392,18 @@ class TestLogRefusals(hf.HandoverCase):
 
     def test_a_lock_open_os_error_is_refused(self) -> None:
         self.ready_round()
-        with mock.patch.object(
-            rl_lock.os, "open", side_effect=OSError(errno.ELOOP, "loop")
-        ):
+        real_open = rl_lock.os.open
+
+        def _fail_lock(
+            path: str | bytes | os.PathLike[str] | os.PathLike[bytes],
+            flags: int,
+            mode: int = 0o777,
+        ) -> int:
+            if str(path).endswith(rl_handover_log.LOCK_FILE):
+                raise OSError(errno.ELOOP, "loop")
+            return real_open(path, flags, mode)
+
+        with mock.patch.object(rl_lock.os, "open", side_effect=_fail_lock):
             self.assertRefused(self.record(), "cannot be opened")
 
 

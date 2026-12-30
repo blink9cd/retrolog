@@ -102,7 +102,8 @@ def _project_reads() -> tuple[set[str], list[str]]:
     unresolved: list[str] = []
     for path in sorted(
         module
-        for folder in _PROJECT_ROOT.glob("retrolog_*")
+        for folder in (*_PROJECT_ROOT.glob("retrolog_*"), _PROJECT_ROOT / "app")
+        if folder.is_dir()
         for module in folder.rglob("*.py")
     ):
         relative = path.relative_to(_PROJECT_ROOT)

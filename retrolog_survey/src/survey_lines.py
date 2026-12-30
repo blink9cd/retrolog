@@ -42,6 +42,8 @@ LineKind = Literal[
 # Thumbs up and thumbs down are named on their own, even though they also fall inside
 # the pictograph range below, because they are the marks a list is likeliest to use.
 _THUMBS: frozenset[int] = frozenset({0x1F44D, 0x1F44E})
+# Common BMP rating symbols (★, ☆, ♥, ⭐) outside the supplementary pictograph block.
+_RATING_SYMBOLS: frozenset[int] = frozenset({0x2605, 0x2606, 0x2665, 0x2B50})
 _PICTOGRAPH_FIRST = 0x1F300
 _PICTOGRAPH_LAST = 0x1FAFF
 
@@ -67,9 +69,13 @@ class LineView:
 
 
 def _is_emoji(char: str) -> bool:
-    """True when `char` is a thumbs mark or lies in the pictograph range."""
+    """True when `char` is a thumbs mark, BMP rating symbol, or pictograph."""
     code = ord(char)
-    return code in _THUMBS or _PICTOGRAPH_FIRST <= code <= _PICTOGRAPH_LAST
+    return (
+        code in _THUMBS
+        or code in _RATING_SYMBOLS
+        or _PICTOGRAPH_FIRST <= code <= _PICTOGRAPH_LAST
+    )
 
 
 def find_emoji(text: str) -> tuple[str, ...]:

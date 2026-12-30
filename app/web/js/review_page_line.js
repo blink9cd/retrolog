@@ -38,13 +38,15 @@ export function pageLineText(page) {
  * @param {{folder: () => string | null,
  *   ask: (action: string, request: object) => Promise<any>,
  *   copy: (text: string, done: string) => Promise<void>,
- *   say: (text: string) => void}} deps
+ *   say: (text: string) => void,
+ *   viewCheck?: () => () => boolean}} deps
  */
 export function mountReviewPageLine(page, line, deps) {
   const reveal = mountRevealLine(page, deps);
   /** @type {string | null} */
   let currentPage = null;
   let currentMedium = "film";
+  let generating = false;
 
   function setControls(
     /** @type {boolean} */ visible,
@@ -62,23 +64,33 @@ export function mountReviewPageLine(page, line, deps) {
 
   line.generate?.addEventListener("click", async () => {
     const folder = deps.folder();
-    if (folder === null || currentPage === null) {
+    if (generating || folder === null || currentPage === null) {
       return;
     }
-    const reply = await deps.ask("run-review-page", {
-      folder,
-      medium: currentMedium,
-    });
-    if (reply === null) {
-      return;
+    const current = deps.viewCheck ? deps.viewCheck() : () => true;
+    const targetPage = currentPage;
+    const targetMedium = currentMedium;
+    generating = true;
+    line.generate.disabled = true;
+    try {
+      const reply = await deps.ask("run-review-page", {
+        folder,
+        medium: targetMedium,
+      });
+      if (reply === null || !current()) {
+        return;
+      }
+      if (reply.exit !== 0 || reply.result?.page_exists !== true) {
+        deps.say(firstLine(reply.report));
+        return;
+      }
+      reveal.show({ text: pageLineText(targetPage), path: targetPage });
+      setControls(true, true);
+      deps.say(`Generated ${targetPage}.`);
+    } finally {
+      generating = false;
+      line.generate.disabled = false;
     }
-    if (reply.exit !== 0 || reply.result?.page_exists !== true) {
-      deps.say(firstLine(reply.report));
-      return;
-    }
-    reveal.show({ text: pageLineText(currentPage), path: currentPage });
-    setControls(true, true);
-    deps.say(`Generated ${currentPage}.`);
   });
 
   line.open?.addEventListener("click", () => {

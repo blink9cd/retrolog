@@ -185,7 +185,7 @@ def _document(data: bytes) -> dict[str, object]:
     if "schema" not in document:
         raise OverridesError("schema: missing")
     schema = document["schema"]
-    if isinstance(schema, bool) or schema != _SCHEMA:
+    if type(schema) is not int or schema != _SCHEMA:
         raise OverridesError(f"schema: this version reads schema {_SCHEMA} only")
     return document
 

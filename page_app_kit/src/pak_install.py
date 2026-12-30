@@ -55,6 +55,7 @@ import app_bundle
 import app_icon
 import app_install
 import app_location
+import atomic_write
 import sa_notarize
 from app_bundle import BuildFailed, Refused
 from app_host import Host, real_host
@@ -65,6 +66,7 @@ from pak_homebrew import (
     validate_portable_options,
 )
 from pak_manifest import Manifest, ManifestError, baked_settings
+from pak_quick_action import build_document_types_plist
 from pak_record import (
     APP_FILE,
     APPLICATIONS_DIRNAME,
@@ -246,9 +248,11 @@ def _stage(
         encoding="utf-8",
         newline="\n",
     )
-    plist = app_bundle.info_plist(
-        layout, ui_element=False, extra={"CFBundleIconFile": app_icon.ICON_FILE_KEY}
-    )
+    extra_plist: dict[str, object] = {
+        "CFBundleIconFile": app_icon.ICON_FILE_KEY,
+        **build_document_types_plist(manifest),
+    }
+    plist = app_bundle.info_plist(layout, ui_element=False, extra=extra_plist)
     bundle = app_bundle.assemble(
         layout,
         out_dir,
@@ -319,7 +323,10 @@ def _install(  # pragma: only-on posix
     app_install.sweep_stale_work(state, host.pid, host.err)
     app_location.require_app_folder(final.parent, state, host.uid)
     staging = state / f".staging-{host.pid}"
-    if staging.exists():
+    if os.path.lexists(staging):
+        st = staging.lstat()
+        if atomic_write.is_link_like(st.st_mode, getattr(st, "st_file_attributes", 0)):
+            raise Refused(f"refusing symlinked staging path {staging}")
         shutil.rmtree(staging)
     app_install.make_private(staging)
     try:

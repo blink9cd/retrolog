@@ -225,10 +225,13 @@ test("app.js wires Doctor row actions through mountDoctorPanel", async () => {
 test("config_schema and config_overrides cover every branch and removal", () => {
   assert.deepEqual(detectUnknownKeys("rules", null), []);
   assert.deepEqual(detectUnknownKeys("rules", { ratings: [] }), []);
-  assert.deepEqual(removeUnknownKey({ ratings: [] }, "ratings.bad"), {
+  assert.deepEqual(removeUnknownKey({ ratings: [] }, ["ratings", "bad"]), {
     ratings: [],
   });
-  assert.deepEqual(removeUnknownKey({ schema: 1, extra: 2 }, "extra"), {
+  assert.deepEqual(removeUnknownKey({ terms: [] }, ["terms", 5, "x"]), {
+    terms: [],
+  });
+  assert.deepEqual(removeUnknownKey({ schema: 1, extra: 2 }, ["extra"]), {
     schema: 1,
   });
   assert.deepEqual(
@@ -247,14 +250,17 @@ test("config_schema and config_overrides cover every branch and removal", () => 
         { file: "a", line: 1, expect: "x", action: "skip", bogus_o: 2 },
       ],
     }),
-    ["overrides[0].bogus_o", "terms[0].bogus_t"],
+    [
+      { label: "overrides[0].bogus_o", path: ["overrides", 0, "bogus_o"] },
+      { label: "terms[0].bogus_t", path: ["terms", 0, "bogus_t"] },
+    ],
   );
   assert.deepEqual(
     detectUnknownKeys("overrides", {
       schema: 1,
       overrides: [{ medium: "film", title: "X", tmdb_id: "1", extra_ov: true }],
     }),
-    ["overrides[0].extra_ov"],
+    [{ label: "overrides[0].extra_ov", path: ["overrides", 0, "extra_ov"] }],
   );
   assert.deepEqual(
     detectUnknownKeys("export", {
@@ -269,31 +275,44 @@ test("config_schema and config_overrides cover every branch and removal", () => 
       },
     }),
     [
-      "goodreads.cutoff.gr_c",
-      "goodreads.omit[0].gr_om",
-      "letterboxd.cutoff.extra_c",
-      "letterboxd.omit[0].extra_om",
+      { label: "goodreads.cutoff.gr_c", path: ["goodreads", "cutoff", "gr_c"] },
+      {
+        label: "goodreads.omit[0].gr_om",
+        path: ["goodreads", "omit", 0, "gr_om"],
+      },
+      {
+        label: "letterboxd.cutoff.extra_c",
+        path: ["letterboxd", "cutoff", "extra_c"],
+      },
+      {
+        label: "letterboxd.omit[0].extra_om",
+        path: ["letterboxd", "omit", 0, "extra_om"],
+      },
     ],
   );
   assert.deepEqual(
-    removeUnknownKey(
-      { terms: [{ file: "a", bogus_t: 1 }] },
-      "terms[0].bogus_t",
-    ),
+    removeUnknownKey({ terms: [{ file: "a", bogus_t: 1 }] }, [
+      "terms",
+      0,
+      "bogus_t",
+    ]),
     { terms: [{ file: "a" }] },
   );
   assert.deepEqual(
-    removeUnknownKey(
-      { letterboxd: { cutoff: { file: "a", extra_c: 1 } } },
-      "letterboxd.cutoff.extra_c",
-    ),
+    removeUnknownKey({ letterboxd: { cutoff: { file: "a", extra_c: 1 } } }, [
+      "letterboxd",
+      "cutoff",
+      "extra_c",
+    ]),
     { letterboxd: { cutoff: { file: "a" } } },
   );
   assert.deepEqual(
-    removeUnknownKey(
-      { goodreads: { omit: [{ title: "y", gr_om: 4 }] } },
-      "goodreads.omit[0].gr_om",
-    ),
+    removeUnknownKey({ goodreads: { omit: [{ title: "y", gr_om: 4 }] } }, [
+      "goodreads",
+      "omit",
+      0,
+      "gr_om",
+    ]),
     { goodreads: { omit: [{ title: "y" }] } },
   );
 

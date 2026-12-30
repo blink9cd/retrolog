@@ -339,6 +339,65 @@ class CompanionDocTest(unittest.TestCase):
         self.assertIn("python3 samples/build_sample_tree.py", text)
         self.assertIn("python3 retrolog_survey.py", text)
 
+    def test_write_images_handles_junction_folder_and_skips_linked_stale(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "junction-out"
+            out.mkdir()
+            images_dir = out / "images"
+            images_dir.mkdir()
+            # Junction in place of `images` is removed via rmdir(), not unlink().
+            with mock.patch.object(
+                retrolog_survey.os.path,
+                "isjunction",
+                side_effect=lambda p: Path(p) == images_dir,
+            ):
+                retrolog_survey._write_images(out, {"fresh.png": b"data"})
+            self.assertEqual((images_dir / "fresh.png").read_bytes(), b"data")
+
+            # Stale symlink/junction inside `images` is skipped, not unlinked.
+            stale_link = images_dir / "keep-link.png"
+            stale_link.write_bytes(b"x")
+            with mock.patch.object(
+                retrolog_survey,
+                "_is_link_or_junction",
+                side_effect=lambda p: p == stale_link,
+            ):
+                retrolog_survey._write_images(out, {"fresh.png": b"data"})
+            self.assertTrue(stale_link.exists())
+            self.assertEqual((images_dir / "fresh.png").read_bytes(), b"data")
+
+    def test_remove_link_or_junction_windows_dir_symlink_fallback(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            dir_link = Path(tmp) / "dir-link"
+            dir_link.mkdir()
+            with (
+                mock.patch.object(
+                    retrolog_survey.os.path, "isjunction", return_value=False
+                ),
+                mock.patch.object(
+                    Path, "unlink", side_effect=PermissionError("denied")
+                ),
+                mock.patch.object(retrolog_survey.os, "name", "nt"),
+            ):
+                retrolog_survey._remove_link_or_junction(dir_link)
+            self.assertFalse(dir_link.exists())
+
+            other = Path(tmp) / "other"
+            other.mkdir()
+            with (
+                mock.patch.object(
+                    retrolog_survey.os.path, "isjunction", return_value=False
+                ),
+                mock.patch.object(
+                    Path, "unlink", side_effect=PermissionError("denied")
+                ),
+                mock.patch.object(retrolog_survey.os, "name", "posix"),
+                self.assertRaises(PermissionError),
+            ):
+                retrolog_survey._remove_link_or_junction(other)
+
 
 @unittest.skipUnless(
     sys.platform == "darwin" and shutil.which("textutil") and shutil.which("git"),

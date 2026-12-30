@@ -11,7 +11,10 @@ definition here rather than keeping a copy that can drift.
 
 from __future__ import annotations
 
+import csv
 import re
+from collections.abc import Iterator
+from contextlib import contextmanager
 
 # The year, date and source_line cells parse writes and resolve copies through. ASCII
 # only: \d would also accept other scripts' digits. A year and a line are bounded
@@ -36,6 +39,24 @@ CREATOR_JOINER = " & "
 def is_tmdb_id(text: str) -> bool:
     """Whether ``text`` is a whole TMDb id by ``TMDB_ID``."""
     return TMDB_ID.fullmatch(text) is not None
+
+
+#: Process-wide CSV field limit used when reading parse/resolve/export CSVs.
+CSV_FIELD_LIMIT = 32 * 1024 * 1024
+
+
+@contextmanager
+def csv_field_limit(limit: int = CSV_FIELD_LIMIT) -> Iterator[None]:
+    """Raise csv's field limit to ``limit`` for the block, then restore it.
+
+    csv's limit is process-wide and defaults to 131072 characters, short of a long
+    comment or review cell. The previous limit is restored on exit, raising or not.
+    """
+    previous = csv.field_size_limit(limit)
+    try:
+        yield
+    finally:
+        csv.field_size_limit(previous)
 
 
 # The columns resolve adds after parse's, in order. The last two are a film's TMDb title

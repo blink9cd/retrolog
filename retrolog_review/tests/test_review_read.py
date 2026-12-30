@@ -70,6 +70,12 @@ class ReadReviewTest(unittest.TestCase):
             review_read.read_review(data)
         return str(caught.exception)
 
+    def test_float_schema_version_and_nul_title_are_refused(self) -> None:
+        doc = review([])
+        doc["schema_version"] = 1.0
+        self.assertIn("schema_version", self._refusal(doc))
+        self.assertIn("title", self._refusal(review([entry(title="Bad\u0000Title")])))
+
     def test_digest_is_the_sha256_of_the_bytes(self) -> None:
         data = as_bytes(review([entry()]))
         read = review_read.read_review(data)

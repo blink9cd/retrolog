@@ -38,8 +38,7 @@ UNDECIDED_KINDS = frozenset({"ambiguous", "suspect-exact", "not-found"})
 def read_json_object(path: Path) -> dict[str, object] | None:
     """The JSON object in `path`, or None when it is missing, oversize, or not one."""
     try:
-        with path.open("rb") as stream:
-            data = stream.read(MAX_RESULT_BYTES + 1)
+        data = rl_files.read_regular_bounded(path, MAX_RESULT_BYTES + 1)
         if len(data) > MAX_RESULT_BYTES:
             return None
         value = json.loads(data.decode("utf-8"))
@@ -49,9 +48,10 @@ def read_json_object(path: Path) -> dict[str, object] | None:
 
 
 def read_text(path: Path) -> str | None:
-    """`path`'s UTF-8 text, or None when it is missing or not UTF-8."""
+    """`path`'s UTF-8 text, or None when it is missing, non-regular, or not UTF-8."""
     try:
-        return path.read_text(encoding="utf-8")
+        with rl_files.open_regular_read(path) as stream:
+            return stream.read().decode("utf-8")
     except (OSError, UnicodeDecodeError):
         return None
 

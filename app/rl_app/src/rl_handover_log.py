@@ -29,6 +29,7 @@ from typing import TypeGuard
 
 import rl_bounds
 import rl_errors
+import rl_files
 import rl_lines
 import rl_lock
 import rl_project
@@ -257,8 +258,12 @@ def read_log(project: rl_project.Project) -> Log:
     path = _log_path(project)
     if not path.exists():
         return Log()
-    with path.open("rb") as stream:
-        data = stream.read(MAX_LOG_BYTES + 1)
+    try:
+        data = rl_files.read_regular_bounded(
+            path, MAX_LOG_BYTES + 1, follow_symlinks=False
+        )
+    except rl_files.NotRegularFileError:
+        raise RequestError(f"{LOG_FILE} is not a regular file") from None
     if len(data) > MAX_LOG_BYTES:
         raise RequestError(f"{LOG_FILE} is over {MAX_LOG_BYTES} bytes")
     written = _parse_log(data)

@@ -28,6 +28,8 @@ public enum NativeAction: String, CaseIterable, Sendable {
   case openSecretSheet = "open-secret-sheet"
   /// Query configured/mode status of a declared secret without reading its value.
   case secretStatus = "secret-status"
+  /// Render pages of a local PDF file to PNG data URLs via PDFKit.
+  case renderPDF = "render-pdf"
 }
 
 /// One message the page posted, once it passed every check.
@@ -160,4 +162,60 @@ public func decodeMessage(
   }
   guard settings.actions[action] != nil else { return .failure(.unknownAction(action)) }
   return .success(.backend(id: id, action: action, request: requestData))
+}
+
+/// Where a native file drop or open event originated.
+public enum FileDropSource: String, Sendable {
+  /// Dropped onto the app window via AppKit `NSDraggingDestination`.
+  case window
+  /// Opened via Dock icon drop, Finder Open With, or Finder Quick Action.
+  case dock
+  /// Selected from `File > Open Recent`.
+  case recent
+}
+
+/// One dropped path rejected because its extension is not allowed.
+public struct RejectedDrop: Equatable, Sendable {
+  public let path: String
+  public let reason: String
+
+  public init(path: String, reason: String) {
+    self.path = path
+    self.reason = reason
+  }
+}
+
+/// Partitioned result of validating dropped filesystem paths against `acceptExtensions`.
+public struct FileDropDecision: Equatable, Sendable {
+  public let accepted: [String]
+  public let rejected: [RejectedDrop]
+
+  public init(accepted: [String], rejected: [RejectedDrop]) {
+    self.accepted = accepted
+    self.rejected = rejected
+  }
+}
+
+/// Partition raw filesystem `paths` into accepted and rejected entries using `acceptExtensions`.
+///
+/// Paths travel as strings only (never reading file bytes), so large files (> 4 MiB) pass
+/// cleanly without hitting the bridge message cap. Matching is ASCII case-insensitive on the
+/// path's extension.
+public func filterDroppedPaths(
+  _ paths: [String], acceptExtensions: [String]
+) -> FileDropDecision {
+  let allowed = Set(acceptExtensions.map { $0.lowercased() })
+  var accepted: [String] = []
+  var rejected: [RejectedDrop] = []
+  for path in paths {
+    let rawExt = URL(fileURLWithPath: path).pathExtension.lowercased()
+    let ext = rawExt.isEmpty ? "" : ".\(rawExt)"
+    if !ext.isEmpty && allowed.contains(ext) {
+      accepted.append(path)
+    } else {
+      let label = ext.isEmpty ? "(no extension)" : ext
+      rejected.append(RejectedDrop(path: path, reason: "unsupported file type \(label)"))
+    }
+  }
+  return FileDropDecision(accepted: accepted, rejected: rejected)
 }

@@ -303,7 +303,9 @@ def _mark_notes(
     if rating is None:
         detail = f"{shown} is near no rules color, or equally near two"
         return (("color-outlier", detail),)
-    allowed = rules.shapes.get(mark.glyph)
+    font, sep, code = mark.glyph.rpartition("/")
+    glyph_key = f"{font.casefold()}/{code.upper()}" if sep else mark.glyph.casefold()
+    allowed = rules.shapes.get(glyph_key)
     if allowed is None or rating in allowed:
         return ()
     detail = (

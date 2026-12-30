@@ -240,7 +240,7 @@ def _defined(letters: Mapping[str, str], colors: Mapping[str, str]) -> frozenset
 
 
 def _shapes(value: object, known: frozenset[str]) -> dict[str, frozenset[RatingKey]]:
-    """[shapes]: glyph ("<Font>/<HEX4>", hex stored upper-case) -> keys it may carry."""
+    """[shapes]: glyph ("<font>/<HEX4>", font casefolded, hex upper-case) -> keys."""
     entries: list[tuple[str, frozenset[RatingKey]]] = []
     for glyph, keys in checks.table("shapes", value).items():
         match = _GLYPH.fullmatch(glyph)
@@ -248,7 +248,9 @@ def _shapes(value: object, known: frozenset[str]) -> dict[str, frozenset[RatingK
             raise RulesError("shapes: each key must be a glyph <Font>/<HEX4>")
         allowed = checks.strings("shapes", keys, allow_empty=False)
         _known_keys("shapes", allowed, known)
-        entries.append((f"{match['font']}/{match['code'].upper()}", frozenset(allowed)))
+        entries.append(
+            (f"{match['font'].casefold()}/{match['code'].upper()}", frozenset(allowed))
+        )
     checks.unique("shapes", [glyph for glyph, _ in entries])
     return dict(entries)
 
@@ -422,7 +424,7 @@ def load_rules(data: bytes) -> Rules:
     """Check the rules file's bytes and return them as ``Rules``; else raise RulesError."""
     document = _keyed("", "", checks.decode(data))
     schema = document["schema"]
-    if isinstance(schema, bool) or schema != _SCHEMA:
+    if type(schema) is not int or schema != _SCHEMA:
         raise RulesError(f"schema: this version reads schema {_SCHEMA} only")
     letters, separator, colors, tolerance, legend = _ratings(document["ratings"])
     known = _defined(letters, colors)

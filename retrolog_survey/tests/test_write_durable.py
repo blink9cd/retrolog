@@ -82,8 +82,13 @@ class WriteOrderTest(unittest.TestCase):
             mock.patch.object(survey_write, "_full_sync", return_value=True),
             mock.patch.object(os, "fsync") as fsync,
         ):
-            survey_write._sync(0)
+            survey_write.sync_fd(0)
         fsync.assert_not_called()
+
+    def test_sync_folder_delegates_to_platform_folder_sync(self) -> None:
+        with mock.patch.object(survey_write, "_sync_folder") as folder_sync:
+            survey_write.sync_folder(self.dir)
+        folder_sync.assert_called_once_with(self.dir)
 
 
 # Patched by name, so the type check of the Windows platform, which has no

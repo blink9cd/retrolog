@@ -5,8 +5,8 @@ under launchd: build it, assemble its `.app` bundle, sign and verify it, and put
 place. It is a shared library with no command line, like `launchd_agent`; an app's own
 CLI supplies its names, its package, its folders, and its messages, and calls these
 steps. The Dock app's kit calls it, through `page_app_kit`
-([`page_app_kit.md`](../page_app_kit/page_app_kit.md)), to build, sign, and install the
-decorative crossword's Dock app.
+([`page_app_kit.md`](../page_app_kit/page_app_kit.md)), to build, sign, and install
+Retrolog's Dock app.
 
 ## Why a library
 

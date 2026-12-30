@@ -83,14 +83,17 @@ test("overrides form round-trips entries and unknown-key detection removes keys"
     bogus: true,
     ratings: { letters: {}, split_separator: "/", bad_key: 1 },
   });
-  assert.deepEqual(unknown, ["bogus", "ratings.bad_key"]);
+  assert.deepEqual(unknown, [
+    { label: "bogus", path: ["bogus"] },
+    { label: "ratings.bad_key", path: ["ratings", "bad_key"] },
+  ]);
   const cleaned = removeUnknownKey(
     {
       schema: 1,
       bogus: true,
       ratings: { letters: {}, split_separator: "/", bad_key: 1 },
     },
-    "ratings.bad_key",
+    ["ratings", "bad_key"],
   );
   assert.deepEqual(cleaned, {
     schema: 1,

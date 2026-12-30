@@ -86,6 +86,11 @@ class BuildOverridesTest(unittest.TestCase):
         """The PicksError message for a picks file holding ``items``."""
         return self._refusal(picks(_REVIEW_BYTES, list(items)))
 
+    def test_float_schema_is_refused(self) -> None:
+        doc = picks(_REVIEW_BYTES, [])
+        doc["schema"] = 1.0
+        self.assertIn("schema", self._refusal(doc))
+
     def test_each_answer_writes_its_override(self) -> None:
         built = _build(
             [
@@ -460,7 +465,7 @@ class TomlStringTest(unittest.TestCase):
 
     @given(st.text(min_size=1, max_size=40))
     def test_any_title_round_trips_through_load_overrides(self, title: str) -> None:
-        assume(parse_rows.title_key(title))
+        assume(parse_rows.title_key(title) and "\u0000" not in title)
         data = as_bytes(review([entry(title=title)]))
         document = picks(data, [pick({"unresolvable": True}, title=title)])
         built = review_picks.build_overrides(

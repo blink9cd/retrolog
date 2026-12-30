@@ -30,6 +30,7 @@ operator's private list content.
 
 from __future__ import annotations
 
+import contextlib
 import csv
 import datetime
 import io
@@ -39,7 +40,6 @@ import struct
 import zipfile
 import zlib
 from collections.abc import Iterable, Iterator, Mapping, Sequence
-from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from types import MappingProxyType
@@ -47,6 +47,7 @@ from typing import BinaryIO
 
 from export_types import IMPORT_TAG_PREFIX, Account, FilmKey
 from export_titles import match_keys
+import resolve_columns
 
 # The account export's files that list a film the account holds, in the order read.
 _WATCHED, _DIARY, _RATINGS, _REVIEWS = (
@@ -66,7 +67,7 @@ _TAG_SEPARATOR = ","
 _ISO_DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", re.ASCII)
 # The most uncompressed bytes read from any one file. Letterboxd's own files are far
 # smaller even for a large account; the cap only stops a damaged or hostile export.
-MEMBER_LIMIT = 32 * 1024 * 1024
+MEMBER_LIMIT = resolve_columns.CSV_FIELD_LIMIT
 # The largest account zip opened. The four files read are capped at MEMBER_LIMIT each
 # and Letterboxd's other files (likes, lists, the deleted folder) are small, so eight
 # times the cap leaves room for any real export while refusing a file no export is.
@@ -201,19 +202,9 @@ def _rows(reader: Iterator[list[str]], at: _Columns) -> tuple[AccountRow, ...]:
     return tuple(row for cells in reader if (row := _row(cells, at)).keys)
 
 
-@contextmanager
-def csv_field_limit() -> Iterator[None]:
-    """Raise csv's field limit to ``MEMBER_LIMIT`` for the block, then restore it.
-
-    csv's limit is process-wide and defaults to 131072 characters, short of a long
-    review, while a cell can be as long as its whole file's cap. The previous limit
-    is put back on exit, the block raising or not.
-    """
-    previous = csv.field_size_limit(MEMBER_LIMIT)
-    try:
-        yield
-    finally:
-        csv.field_size_limit(previous)
+def csv_field_limit() -> contextlib.AbstractContextManager[None]:
+    """Raise csv's field limit to ``MEMBER_LIMIT`` for the block, then restore it."""
+    return resolve_columns.csv_field_limit(MEMBER_LIMIT)
 
 
 # fuzz-target

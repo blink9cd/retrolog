@@ -222,6 +222,18 @@ class ReadParsedTest(unittest.TestCase):
         message = self._refusal({"book-2010.csv": csv_text([parse_row(date="")])})
         self.assertIn("line 2: date", message)
 
+    def test_reads_csv_cell_past_default_field_limit(self) -> None:
+        long_comment = "c" * 131_073
+        self.parsed.mkdir()
+        (self.parsed / "book-2010.csv").write_text(
+            csv_text([parse_row(comment=long_comment)]),
+            encoding="utf-8",
+            newline="\n",
+        )
+        rows = resolve_input.read_parsed(self.parsed)
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0].cells["comment"], long_comment)
+
     def test_bad_source_line_cells_are_refused(self) -> None:
         for line in ("0", "", "1.5", "01"):
             with self.subTest(line=line):

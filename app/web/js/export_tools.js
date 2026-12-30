@@ -31,7 +31,7 @@ export function mountExportTools(doc, ui, deps) {
   let localView = 0;
   let probing = false;
   let restoring = false;
-  let busy = false;
+  let activeJobs = 0;
   let currentService = deps.service();
   /** @type {string | null} */
   let probePath = null;
@@ -48,8 +48,8 @@ export function mountExportTools(doc, ui, deps) {
     restoring = false;
     ui.probeRun.disabled = false;
     ui.restoreRun.disabled = false;
-    if (busy) {
-      busy = false;
+    if (activeJobs > 0) {
+      activeJobs = 0;
       deps.setRunning(false);
     }
   }
@@ -150,6 +150,7 @@ export function mountExportTools(doc, ui, deps) {
     const refresh = ui.probeRefresh.checked;
     probing = true;
     ui.probeRun.disabled = true;
+    let started = false;
     try {
       if (!cacheOnly) {
         const answer = await deps.ask("confirm", {
@@ -176,7 +177,8 @@ export function mountExportTools(doc, ui, deps) {
       if (controlId !== "") {
         request.control_id = controlId;
       }
-      busy = true;
+      started = true;
+      activeJobs += 1;
       deps.setRunning(true);
       const reply = await deps.ask("run-probe", request);
       if (reply === null || !current()) {
@@ -203,9 +205,11 @@ export function mountExportTools(doc, ui, deps) {
       if (current()) {
         probing = false;
         ui.probeRun.disabled = false;
-        if (busy) {
-          busy = false;
-          deps.setRunning(false);
+        if (started) {
+          activeJobs -= 1;
+          if (activeJobs === 0) {
+            deps.setRunning(false);
+          }
         }
       }
     }
@@ -245,7 +249,7 @@ export function mountExportTools(doc, ui, deps) {
     }
     restoring = true;
     ui.restoreRun.disabled = true;
-    busy = true;
+    activeJobs += 1;
     deps.setRunning(true);
     try {
       const reply = await deps.ask("run-restore", request);
@@ -268,8 +272,10 @@ export function mountExportTools(doc, ui, deps) {
       if (current()) {
         restoring = false;
         ui.restoreRun.disabled = false;
-        busy = false;
-        deps.setRunning(false);
+        activeJobs -= 1;
+        if (activeJobs === 0) {
+          deps.setRunning(false);
+        }
       }
     }
   }
@@ -340,9 +346,22 @@ export function mountExportTools(doc, ui, deps) {
     },
     /** Optional `--current` path for `command-line` restore copy. */
     restoreCurrent: () => currentPath,
+    /** Whether a probe or restore job is currently in flight. */
+    isRunning() {
+      return probing || restoring;
+    },
+    /** Cancel any active probe or restore job. */
+    async stop() {
+      if (activeJobs > 0) {
+        await deps.ask("cancel", {});
+      }
+    },
     /** Hide Letterboxd-only probe/restore boxes on Goodreads. */
     setService(/** @type {string} */ service) {
       if (service !== currentService) {
+        if (activeJobs > 0) {
+          deps.ask("cancel", {});
+        }
         currentService = service;
         clearInFlight();
       }

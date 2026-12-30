@@ -397,7 +397,7 @@ def _document(data: bytes) -> dict[str, object]:
         raise ConfigError("export config: not valid UTF-8 TOML") from None
     document = _keyed("", decoded, _TOP_KEYS, frozenset({"schema"}))
     schema = document["schema"]
-    if isinstance(schema, bool) or schema != _SCHEMA:
+    if type(schema) is not int or schema != _SCHEMA:
         raise ConfigError(f"schema: this version reads schema {_SCHEMA} only")
     return document
 

@@ -15,9 +15,9 @@ retrolog_bootstrap.add_shared("stdio_utf8", "help_formatter")
 
 A file one folder deeper (`src/`, `tests/`, `samples/`) takes `parents[2]` instead.
 
-Those four are the libraries it provides. The fifth library folder at the root,
-`live_pid_guard`, is not one of them: only `bounded_run`'s own tests import it, by a
-fixed path of their own, and no tool asks for it.
+Those four are the libraries it provides. Other vendored library folders at the root
+(such as `live_pid_guard`, which only `bounded_run`'s own tests import, and the macOS app
+support libraries) are not provided by `retrolog_bootstrap`.
 
 ## Why one module
 

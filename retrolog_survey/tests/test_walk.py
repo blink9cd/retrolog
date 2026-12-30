@@ -73,6 +73,21 @@ class WalkSourceTest(unittest.TestCase):
         }
         self.assertEqual(kinds, {"link": "symlink", "real/a.txt": "txt"})
 
+    def test_junction_is_reported_as_symlink_not_followed(self) -> None:
+        self._touch("real/a.txt")
+        self._touch("junc/secret.txt")
+        junction_path = self.root / "junc"
+
+        def fake_isjunction(path: object) -> bool:
+            return Path(os.fsdecode(path)) == junction_path  # type: ignore[arg-type]
+
+        with mock.patch.object(os.path, "isjunction", fake_isjunction):
+            entries = survey_walk.walk_source(self.root, group_depth=1)
+        self.assertEqual(
+            [(e.rel_path, e.kind, e.size) for e in entries],
+            [("junc", "symlink", 0), ("real/a.txt", "txt", 1)],
+        )
+
     def test_exclude_patterns_match_path_case_insensitively(self) -> None:
         self._touch("01-02/Year One CDs.doc")
         self._touch("03-04/music sample.docx")
@@ -153,6 +168,15 @@ class InjectedUnreadableTest(unittest.TestCase):
         with mock.patch.object(os, "scandir", scandir):
             entries = survey_walk.walk_source(self.root, group_depth=1)
         return [(e.rel_path, e.group, e.kind, e.error) for e in entries]
+
+    def test_unreadable_dir_entry_falls_back_to_root_when_filename_is_none(
+        self,
+    ) -> None:
+        exc = PermissionError(errno.EACCES, "denied")
+        entry = survey_walk._unreadable_dir_entry(self.root, exc, 1, ())
+        self.assertEqual(entry.rel_path, ".")
+        self.assertEqual(entry.kind, "unreadable")
+        self.assertEqual(entry.error, "PermissionError")
 
     def test_a_refused_directory_is_reported_and_siblings_kept(self) -> None:
         self.assertEqual(

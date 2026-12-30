@@ -56,7 +56,7 @@ class LoadRulesTest(unittest.TestCase):
         rules = parse_rules.load_rules(parse_fixtures.rules_bytes())
         self.assertEqual(rules.letters, {"x": "1", "o": "2", "k": "3"})
         self.assertEqual(rules.colors["445566"], "2")
-        self.assertEqual(rules.shapes["Wingdings/F042"], frozenset({"1", "2"}))
+        self.assertEqual(rules.shapes["wingdings/F042"], frozenset({"1", "2"}))
         self.assertEqual(rules.terms[0].date, datetime.date(2031, 12, 31))
         self.assertEqual((rules.terms[0].first_line, rules.terms[0].last_line), (1, 2))
         self.assertEqual(rules.overrides[0].action, "rating")
@@ -152,9 +152,9 @@ class LoadedValuesTest(unittest.TestCase):
         rules = _load({'"112233" = "1"': '"aabbcc" = "1"'})
         self.assertEqual(rules.colors["AABBCC"], "1")
 
-    def test_glyph_hex_is_stored_upper_case(self) -> None:
+    def test_glyph_hex_is_stored_upper_case_and_font_casefolded(self) -> None:
         rules = _load({"Wingdings/F041": "Wingdings/f0a1"})
-        self.assertEqual(rules.shapes["Wingdings/F0A1"], frozenset({"3"}))
+        self.assertEqual(rules.shapes["wingdings/F0A1"], frozenset({"3"}))
 
     def test_patterns_ignore_case(self) -> None:
         rules = _load()
@@ -203,7 +203,7 @@ class LoadedValuesTest(unittest.TestCase):
 
     def test_key_known_only_through_colors_is_accepted(self) -> None:
         rules = _load({'"778899" = "3"': '"778899" = "9"', '["3"]': '["9"]'})
-        self.assertEqual(rules.shapes["Wingdings/F041"], frozenset({"9"}))
+        self.assertEqual(rules.shapes["wingdings/F041"], frozenset({"9"}))
 
     def test_entry_module_puts_both_source_folders_on_the_path(self) -> None:
         sys.path.insert(0, str(_TOOL))
@@ -329,7 +329,7 @@ class RefusalTest(unittest.TestCase):
             ('"112233" = "1"', '"aabbcc" = "1", "AABBCC" = "2"', "ratings.colors"),
             (
                 '"Wingdings/F041" = ["3"]',
-                '"Wingdings/f041" = ["3"]\n"Wingdings/F041" = ["3"]',
+                '"wingdings/f041" = ["3"]\n"Wingdings/F041" = ["3"]',
                 "shapes",
             ),
             ("harvest = 10", "harvest = 10, Harvest = 11", "dates.seasons"),
@@ -342,6 +342,11 @@ class RefusalTest(unittest.TestCase):
                 _load({old: new})
             self.assertIn(key, str(caught.exception))
             self.assertIn("twice", str(caught.exception))
+
+    def test_float_schema_is_refused(self) -> None:
+        with self.assertRaises(parse_rules.RulesError) as caught:
+            _load({"schema = 1": "schema = 1.0"})
+        self.assertIn("schema", str(caught.exception))
 
     def test_bad_regex_names_its_key(self) -> None:
         with self.assertRaises(parse_rules.RulesError) as caught:

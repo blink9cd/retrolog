@@ -6,7 +6,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "retrolog"
-version = "0.5.1"
+version = "0.5.2"
 description = "Turn a folder of old .txt, .doc and .docx media lists into files Letterboxd and Goodreads can import"
 readme = "README.md"
 license = "AGPL-3.0-or-later"
@@ -152,6 +152,8 @@ exclude = [
 # RETROLOG_CONTACT is read only by retrolog_resolve's CLI, which every test isolates; it is
 # listed so the list stays exactly the project's reads.
 env = [
+  "ProgramFiles",
+  "ProgramFiles(x86)",
   "RETROLOG_CONTACT",
   "RETROLOG_RESOLVE_OFFLINE",
   "RETROLOG_TMDB_TOKEN",

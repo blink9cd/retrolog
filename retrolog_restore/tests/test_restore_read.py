@@ -16,11 +16,12 @@ from hypothesis import strategies as st
 
 _TESTS = Path(__file__).resolve().parent
 _TOOL = _TESTS.parent
-# The tool's own src/ first, then export's, parse's, and the survey's: the order
-# retrolog_restore.SOURCE_DIRS puts them on sys.path.
+# The tool's own src/ first, then export's, resolve's, parse's, and the survey's:
+# the order retrolog_restore.SOURCE_DIRS puts them on sys.path.
 sys.path[:0] = [
     str(_TOOL / "src"),
     str(_TOOL.parent / "retrolog_export" / "src"),
+    str(_TOOL.parent / "retrolog_resolve" / "src"),
     str(_TOOL.parent / "retrolog_parse" / "src"),
     str(_TOOL.parent / "retrolog_survey" / "src"),
     str(_TESTS / "fixtures"),

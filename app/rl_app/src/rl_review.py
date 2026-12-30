@@ -30,6 +30,7 @@ import rl_errors
 import rl_files
 import rl_json
 import rl_lines
+import rl_lock
 import rl_project
 import rl_request
 import rl_results
@@ -61,6 +62,9 @@ _PICKS_SCHEMA = 1
 #: The review tool, by its folder's name.
 _TOOL = "retrolog_review"
 
+#: Seconds to wait for another review save to finish before refusing.
+_LOCK_TIMEOUT = 10.0
+
 #: Kinds whose resolve result stands unless the operator changes it (`review.js`).
 _KEEP_KINDS = frozenset({"most-voted", "variant", "re-searched", "no-isbn"})
 
@@ -80,9 +84,15 @@ def _open(
 
 def _review_path(project: rl_project.Project, medium: str) -> Path:
     """The `review.json` the medium's resolve run wrote; RequestError before one did."""
-    path = rl_lines.output_dir(
-        project, Path(rl_lines.RESOLVED_DIRS[medium]) / "review.json"
-    )
+    resolved_rel = rl_lines.RESOLVED_DIRS[medium]
+    resolved_dir = rl_project.resolved_path(project.folder) / resolved_rel
+    if rl_project.resolved_path(project.folder / resolved_rel) != resolved_dir:
+        raise RequestError(f"{resolved_rel} is not a folder: it is a link elsewhere")
+    path = resolved_dir / "review.json"
+    if path.is_symlink():
+        raise RequestError(
+            f"{resolved_rel}/review.json is a symbolic link and was refused"
+        )
     if not path.is_file():
         raise RequestError(f"there is no {medium} review yet: run resolve first")
     return path
@@ -101,8 +111,14 @@ def _read_review_bytes(path: Path) -> bytes:
 
 def _kept_file(project: rl_project.Project, kind: str, medium: str, sha: str) -> Path:
     """`review/<kind>-<medium>-<sha12>.json`, inside the project folder."""
+    review_dir = rl_project.resolved_path(project.folder) / REVIEW_DIR
+    if rl_project.resolved_path(project.folder / REVIEW_DIR) != review_dir:
+        raise RequestError(f"{REVIEW_DIR} is not a folder: it is a link elsewhere")
     name = f"{kind}-{medium}-{sha[:_SHA_PREFIX]}.json"
-    return rl_lines.output_dir(project, Path(REVIEW_DIR) / name)
+    leaf = review_dir / name
+    if leaf.is_symlink():
+        raise RequestError(f"{REVIEW_DIR}/{name} is a symbolic link and was refused")
+    return leaf
 
 
 def _entry_key(entry: Mapping[str, object]) -> str:
@@ -111,10 +127,49 @@ def _entry_key(entry: Mapping[str, object]) -> str:
     return _KEY_SEPARATOR.join([str(entry["medium"]), str(entry["title"]), rows[0]])
 
 
+def _load_saved_answers_strict(path: Path, sha: str) -> dict[str, object]:
+    """Read existing saved answers for `sha`, returning `{}` only when absent.
+
+    Refuses corrupt, non-regular, unreadable, oversized, or wrong-schema files
+    so a paginated `review-save` merge never silently wipes other pages' work.
+    """
+    if not path.exists() and not path.is_symlink():
+        return {}
+    try:
+        data = rl_files.read_regular_bounded(path, rl_results.MAX_RESULT_BYTES + 1)
+    except FileNotFoundError:  # pragma: no cover - TOCTOU removal after exists() check
+        return {}
+    except rl_files.NotRegularFileError:
+        raise RequestError("saved answers file is not a regular file") from None
+    except OSError:
+        raise RequestError("could not read saved answers file") from None
+    if len(data) > rl_results.MAX_RESULT_BYTES:
+        raise RequestError("saved answers file is too large to merge")
+    try:
+        document = rl_json.loads_object(data.decode("utf-8"), path.name)
+    except (UnicodeDecodeError, RequestError):
+        raise RequestError("saved answers file is unreadable or malformed") from None
+    schema = document.get("schema")
+    raw_answers = document.get("answers")
+    if (
+        type(schema) is not int
+        or schema != _ANSWERS_SCHEMA
+        or document.get("review_sha256") != sha
+        or not isinstance(raw_answers, dict)
+    ):
+        raise RequestError("saved answers file does not match this review")
+    return dict(raw_answers)
+
+
 def _raw_saved_answers(path: Path, sha: str) -> dict[str, object] | None:
     """The raw answers mapping saved for review `sha`, or None when absent/invalid."""
     document = rl_results.read_json_object(path)
-    if document is None or document.get("review_sha256") != sha:
+    if (
+        document is None
+        or type(document.get("schema")) is not int
+        or document.get("schema") != _ANSWERS_SCHEMA
+        or document.get("review_sha256") != sha
+    ):
         return None
     answers = document.get("answers")
     return dict(answers) if isinstance(answers, dict) else None
@@ -283,25 +338,42 @@ def review_save(request: rl_request.Request) -> rl_envelope.Answer:
     if not isinstance(merge, bool):
         raise RequestError("merge must be a boolean")
     _validate_answers(medium, answers)
-    target = _kept_file(project, "answers", medium, sha)
-    merged: dict[str, object]
-    if merge:
-        existing = _raw_saved_answers(target, sha) or {}
-        merged = {**existing, **answers}
-        _validate_answers(medium, merged)
-    else:
-        merged = dict(answers)
-    if rl_bounds.encoded_size(merged) > rl_bounds.ANSWERS_BUDGET:
+    if not merge and rl_bounds.encoded_size(answers) > rl_bounds.ANSWERS_BUDGET:
         raise RequestError(
             f"answers are over {rl_bounds.ANSWERS_BUDGET} bytes as a reply carries "
             "them, so they could not be loaded again; nothing was saved"
         )
-    document = {
-        "schema": _ANSWERS_SCHEMA,
-        "review_sha256": sha,
-        "answers": merged,
-    }
-    rl_json.write_json(target, document)
+    target = _kept_file(project, "answers", medium, sha)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    lock_path = (
+        rl_project.resolved_path(project.folder)
+        / REVIEW_DIR
+        / f".answers-{medium}-{sha[:_SHA_PREFIX]}.lock"
+    )
+    with rl_lock.held(
+        lock_path,
+        _LOCK_TIMEOUT,
+        "another review save is in progress in this project; try again",
+    ):
+        target = _kept_file(project, "answers", medium, sha)
+        merged: dict[str, object]
+        if merge:
+            existing = _load_saved_answers_strict(target, sha)
+            merged = {**existing, **answers}
+            _validate_answers(medium, merged)
+        else:
+            merged = dict(answers)
+        if rl_bounds.encoded_size(merged) > rl_bounds.ANSWERS_BUDGET:
+            raise RequestError(
+                f"answers are over {rl_bounds.ANSWERS_BUDGET} bytes as a reply carries "
+                "them, so they could not be loaded again; nothing was saved"
+            )
+        document = {
+            "schema": _ANSWERS_SCHEMA,
+            "review_sha256": sha,
+            "answers": merged,
+        }
+        rl_json.write_json(target, document)
     return rl_envelope.Answer(exit=rl_envelope.EXIT_OK, report="", result={})
 
 
@@ -381,19 +453,23 @@ def review_apply(request: rl_request.Request) -> rl_envelope.Answer:
     if not from_saved and not isinstance(picks_input, Mapping):
         raise RequestError("picks must be an object, as the page's picks file holds")
     review_path = _review_path(project, medium)
+    overrides = rl_project.resolved_path(project.folder) / "overrides.toml"
+    if overrides.is_symlink():
+        raise RequestError("overrides.toml is a symbolic link and was refused")
     toml_error = rl_runs.toml_refusal(project, "overrides")
     if toml_error is not None:
         return toml_error
     review = _read_review_bytes(review_path)
     sha = hashlib.sha256(review).hexdigest()
     if from_saved:
-        saved = _raw_saved_answers(_kept_file(project, "answers", medium, sha), sha)
-        picks_doc = _picks_from_saved(medium, review, saved or {})
+        saved = _load_saved_answers_strict(
+            _kept_file(project, "answers", medium, sha), sha
+        )
+        picks_doc = _picks_from_saved(medium, review, saved)
     else:
         picks_doc = dict(cast(Mapping[str, object], picks_input))
     picks_path = _kept_file(project, "picks", medium, sha)
     picks_bytes = rl_json.write_json(picks_path, picks_doc)
-    overrides = rl_lines.output_dir(project, "overrides.toml")
     target = "--append-to" if overrides.exists() else "--out"
     argv = ["--mode", "overrides", "--review", str(review_path)]
     argv += ["--picks", str(picks_path), target, str(overrides)]

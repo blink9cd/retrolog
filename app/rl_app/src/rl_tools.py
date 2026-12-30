@@ -53,8 +53,19 @@ SOURCE_DIRS = (
 
 # The shared libraries go on sys.path through the project's one bootstrap, as
 # every tool's entry point does it.
-sys.path.append(str(TOOLS / "retrolog_bootstrap"))
+_BOOTSTRAP_DIR = TOOLS / "retrolog_bootstrap"
+_BOOTSTRAP_FILE = (_BOOTSTRAP_DIR / "retrolog_bootstrap.py").resolve()
+sys.path.append(str(_BOOTSTRAP_DIR))
 import retrolog_bootstrap  # noqa: E402 - after the sys.path append above
+
+if (
+    retrolog_bootstrap.__file__ is None
+    or Path(retrolog_bootstrap.__file__).resolve() != _BOOTSTRAP_FILE
+):  # pragma: no cover - defensive guard against a shadowed retrolog_bootstrap on sys.path
+    raise SystemExit(
+        f"{Path(__file__).name}: retrolog_bootstrap resolved to "
+        f"{retrolog_bootstrap.__file__!r}, not {_BOOTSTRAP_FILE}"
+    )
 
 retrolog_bootstrap.add_shared("stdio_utf8")
 sys.path[:0] = [str(folder) for folder in SOURCE_DIRS if str(folder) not in sys.path]

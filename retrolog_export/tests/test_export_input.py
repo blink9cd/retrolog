@@ -281,6 +281,16 @@ class ReadResolvedTest(unittest.TestCase):
             "retrolog_resolve to rewrite it",
         )
 
+    def test_reads_csv_cell_past_default_field_limit(self) -> None:
+        long_comment = "c" * 131_073
+        write_resolved(
+            self.resolved,
+            {"film-2010.csv": csv_text([resolved_row(comment=long_comment)])},
+        )
+        rows = export_input.read_resolved(self.resolved, "film")
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0].comment, long_comment)
+
     def test_bad_rewatch_cell_is_refused(self) -> None:
         for cell in ("", "yes", "True", "1"):
             with self.subTest(cell=cell):

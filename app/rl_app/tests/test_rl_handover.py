@@ -230,10 +230,10 @@ class TestG3(hf.HandoverCase):
         if sys.platform == "win32":
             real_sha = rl_project.file_sha256
 
-            def _deny(target: Path) -> str:
+            def _deny(target: Path, *, follow_symlinks: bool = True) -> str:
                 if target == path:
                     raise PermissionError("denied")
-                return real_sha(target)
+                return real_sha(target, follow_symlinks=follow_symlinks)
 
             with mock.patch.object(rl_project, "file_sha256", side_effect=_deny):
                 gate = self.gate(self.check(), "G3")

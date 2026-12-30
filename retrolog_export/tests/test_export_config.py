@@ -89,6 +89,11 @@ class LoadConfigTest(unittest.TestCase):
         self.assertEqual(config.review_note_rows, "commented")
         self.assertEqual(config.review_note, "")
 
+    def test_float_schema_is_refused(self) -> None:
+        with self.assertRaises(export_config.ConfigError) as caught:
+            export_config.load_config(b"schema = 1.0\n")
+        self.assertIn("schema", str(caught.exception))
+
     def test_config_without_letterboxd_has_none(self) -> None:
         self.assertIsNone(export_config.load_config(b"schema = 1\n").letterboxd)
 

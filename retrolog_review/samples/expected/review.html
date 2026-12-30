@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-EBVMgUUEAY1FjIQb9EQx0K5pFAQaGY3sWbd1hG9kEo0='; style-src 'sha256-uh33VChxoWy0Ppqktwi+pFRPEkTDaHjsVV3MRx/EA74='; connect-src 'none'; img-src 'none'; font-src 'none'; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-9UpYs+zbA2STmUbPkUwitxQvi/zjlZZF0z+/BeOm00g='; style-src 'sha256-uh33VChxoWy0Ppqktwi+pFRPEkTDaHjsVV3MRx/EA74='; connect-src 'none'; img-src 'none'; font-src 'none'; form-action 'none'; base-uri 'none'">
 <title>Retrolog review</title>
 <style>/*
  * The retrolog review page. Mobile first: one column with 16px gutters that
@@ -775,9 +775,9 @@ legend {
     doc.body.append(link);
     link.click();
     link.remove();
-    // Revoked after this turn rather than inside it: a browser may start
-    // reading the blob only once the click has been handled.
-    win.setTimeout(() => win.URL.revokeObjectURL(href), 0);
+    // Revoked after a short grace window rather than immediately: a browser may
+    // start reading the blob only once the download handoff completes.
+    win.setTimeout(() => win.URL.revokeObjectURL(href), 10_000);
   }
 
   const api = Object.freeze({ downloadPicks, find, make, render });

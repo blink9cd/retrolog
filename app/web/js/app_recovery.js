@@ -16,7 +16,10 @@ import { firstLine } from "./text.js";
  * }} deps
  */
 export function mountProjectRecovery(doc, box, deps) {
+  let offer = 0;
+
   function clear() {
+    offer += 1;
     if (box) {
       box.replaceChildren();
       box.hidden = true;
@@ -29,6 +32,8 @@ export function mountProjectRecovery(doc, box, deps) {
    * @param {string} report
    */
   function offerForOpenFailure(folder, report) {
+    offer += 1;
+    const mine = offer;
     if (!box) {
       return;
     }
@@ -47,14 +52,14 @@ export function mountProjectRecovery(doc, box, deps) {
             "This clears saved operator handover ticks in project.json so the project fits the reply budget again. Handover history and export files are kept.",
           confirm: "Clear Ticks",
         });
-        if (answer?.confirmed !== true) {
+        if (answer?.confirmed !== true || mine !== offer) {
           return;
         }
         const reply = await deps.ask("recover-project", {
           folder,
           op: "clear-stale-ticks",
         });
-        if (reply === null) {
+        if (reply === null || mine !== offer) {
           return;
         }
         if (reply.exit !== 0) {
@@ -128,14 +133,14 @@ export async function runDoctorAction(action, deps) {
           : "The unreadable handovers.json will be renamed to a backup file.",
       confirm: action.id === "clear-stale-ticks" ? "Clear Ticks" : "Move Aside",
     });
-    if (answer?.confirmed !== true) {
+    if (answer?.confirmed !== true || folder !== deps.folder()) {
       return;
     }
     const reply = await deps.ask("recover-project", {
       folder,
       op: action.id,
     });
-    if (reply === null) {
+    if (reply === null || folder !== deps.folder()) {
       return;
     }
     if (reply.exit !== 0) {

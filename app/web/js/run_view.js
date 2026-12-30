@@ -318,6 +318,9 @@ export function mountRunView(doc, els, deps) {
     results.set(stage, { ...shown, stoppedAt: stopTime(shown, deps.now()) });
     deps.setRunning(false);
     await deps.afterRun(reply);
+    if (mine !== generation) {
+      return;
+    }
     render();
   }
 
@@ -367,9 +370,14 @@ export function mountRunView(doc, els, deps) {
     render();
   });
   els.token.configure.addEventListener("click", async () => {
+    const stage = current;
+    const mine = generation;
     const updated = await deps.configureToken?.();
+    if (mine !== generation) {
+      return;
+    }
     if (updated !== null && updated !== undefined) {
-      const shown = results.get(current);
+      const shown = results.get(stage);
       if (shown !== undefined) {
         shown.token = updated;
       }

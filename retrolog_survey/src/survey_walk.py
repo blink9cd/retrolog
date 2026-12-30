@@ -119,11 +119,11 @@ def _status(path: Path) -> _Status:
     """
     try:
         mode = os.lstat(path)
+        if stat.S_ISLNK(mode.st_mode) or os.path.isjunction(path):
+            return _Status(link=True)
     except OSError as exc:
         # The item vanished or cannot be examined mid-walk: fail this one item only.
         return _Status(error=type(exc).__name__)
-    if stat.S_ISLNK(mode.st_mode):
-        return _Status(link=True)
     return _Status(size=mode.st_size)
 
 
@@ -151,7 +151,7 @@ def _unreadable_dir_entry(
     root: Path, exc: OSError, group_depth: int, exclude: Sequence[str]
 ) -> FileEntry:
     """Build the entry for a directory whose listing raised `exc` (the root gives ".")."""
-    path = Path(os.fsdecode(exc.filename))
+    path = root if exc.filename is None else Path(os.fsdecode(exc.filename))
     parts = _rel_parts(root, path)
     rel_path = "/".join(parts) or _ROOT_GROUP
     error = type(exc).__name__

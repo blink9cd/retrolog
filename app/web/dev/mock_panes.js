@@ -238,18 +238,43 @@
       }
       const review = sampleReview(medium);
       const answers = answersKept.get(`${request.folder}|${medium}`) ?? null;
-      const result = { review, sha: review.review_sha256, answers };
+      const total = review.entries.length;
+      const pagination = {
+        page: 1,
+        page_size: 50,
+        total_entries: total,
+        total_pages: 1,
+        start: total > 0 ? 1 : 0,
+        end: total,
+      };
+      const result = {
+        review,
+        sha: review.review_sha256,
+        answers,
+        pagination,
+      };
       return envelope("review-load", result);
     }
 
     async function reviewSave(request) {
-      answersKept.set(`${request.folder}|${request.medium}`, request.answers);
+      const key = `${request.folder}|${request.medium}`;
+      if (request.merge === true) {
+        const prior = answersKept.get(key) ?? {};
+        answersKept.set(key, { ...prior, ...request.answers });
+      } else {
+        answersKept.set(key, request.answers);
+      }
       return envelope("review-save", {});
     }
 
     async function reviewApply(request) {
       const entry = await entryFor(request.folder);
-      const picks = request.picks.picks;
+      const picks =
+        request.from_saved === true
+          ? Object.values(
+              answersKept.get(`${request.folder}|${request.medium}`) ?? {},
+            ).filter((value) => value !== null && value !== undefined)
+          : request.picks.picks;
       const kept = picks.filter((pick) => pick.answer === "keep").length;
       const previous = entry.tomls.overrides ?? "";
       entry.tomls.overrides = `${previous}# applied ${picks.length}\n`;
@@ -258,7 +283,7 @@
         outcome: "clean",
         written: picks.length - kept,
         kept,
-        undecided: 2 - picks.length,
+        undecided: Math.max(0, 2 - picks.length),
         inputs: projectResult(entry).inputs,
       };
       return envelope("review-apply", result, 0, "overrides written\n");

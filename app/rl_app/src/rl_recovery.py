@@ -78,9 +78,7 @@ def _clear_stale_ticks(folder: Path) -> rl_envelope.Answer:
     safe_path = rl_project.inside_project(
         rl_project.Project(folder=root), Path(rl_project.PROJECT_FILE)
     )
-    parsed = rl_project.project_from_json(
-        root, rl_project._read_project_file(safe_path)
-    )
+    parsed = rl_project.project_from_json(root, rl_project.read_project_file(safe_path))
     lists = rl_project.lists_path(parsed)
     if lists is not None:
         rl_project.check_location(root, lists)

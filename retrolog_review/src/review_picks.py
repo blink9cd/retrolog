@@ -222,7 +222,7 @@ def _document(data: bytes, review: Review) -> list[object]:
         raise PicksError("picks file: must be an object")
     _keys("picks file", document, _TOP_KEYS, "")
     schema = document["schema"]
-    if isinstance(schema, bool) or schema != _SCHEMA:
+    if type(schema) is not int or schema != _SCHEMA:
         raise PicksError(f"schema: this version reads schema {_SCHEMA} only")
     digest = document["review_sha256"]
     if not isinstance(digest, str):

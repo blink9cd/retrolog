@@ -358,6 +358,7 @@ export function mountSettingsPane(doc, els, deps) {
       control = fileRows["overrides.toml"].edit ?? els.heading;
       if (deps.folder() !== null) {
         await editor.open("overrides");
+        return;
       }
     } else if (target === "config") {
       control = fileRows["rules.toml"].edit ?? els.heading;

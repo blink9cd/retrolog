@@ -128,12 +128,13 @@ class RetrologInitTests(unittest.TestCase):
         self.assertNotIn("(default: None)", text)
         self.assertNotIn("(default: False)", text)
 
-        for bad in ("0", "-1", "nan", "inf", "abc"):
+        for bad in ("0", "-1", "nan", "inf", "abc", "3600.1"):
             with self.subTest(bad=bad):
                 code, _out, _err = _run(
                     ["--out", str(self.root / "x"), "--timeout", bad]
                 )
                 self.assertEqual(code, 2)
+        self.assertEqual(retrolog_init._seconds("3600"), 3600.0)
 
 
 if __name__ == "__main__":

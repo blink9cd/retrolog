@@ -58,6 +58,8 @@ from review_read import (  # noqa: E402 - after the src/ inserts
 import survey_guard  # noqa: E402 - after the src/ inserts
 from survey_write import (  # noqa: E402 - after the src/ inserts
     describe_error,
+    sync_fd,
+    sync_folder,
     write_atomic,
     write_atomic_bytes,
 )
@@ -265,22 +267,17 @@ def _page_text(name: str) -> str:
 
 
 def write_new(path: Path, data: bytes) -> None:
-    """Write ``data`` to ``path`` atomically, refusing to replace anything there.
-
-    The data goes to a temporary file in the same folder, which is then hard-linked
-    to ``path``: a link fails with ``FileExistsError`` when ``path`` exists, even if
-    it appeared after the caller's own check, and a reader sees the whole file or
-    none. The temporary name is removed either way.
-    """
-    descriptor, temporary = tempfile.mkstemp(
-        dir=path.parent, prefix=f".{path.name}.", suffix=".tmp"
-    )
+    """Write ``data`` to ``path`` atomically, refusing to replace anything there."""
+    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
     try:
-        with os.fdopen(descriptor, "wb") as handle:
+        with os.fdopen(fd, "wb") as handle:
             handle.write(data)
-        os.link(temporary, path)
+            handle.flush()
+            sync_fd(handle.fileno())
+        os.link(tmp, path)
+        sync_folder(path.parent)
     finally:
-        Path(temporary).unlink(missing_ok=True)
+        Path(tmp).unlink(missing_ok=True)
 
 
 def _write_failed(error: OSError, flag: str = _OUT) -> _Refused:

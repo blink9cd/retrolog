@@ -239,7 +239,10 @@ class TestBootstrapStaysInsideTheProject(unittest.TestCase):
         self.assertEqual([script for script, _ in _BOOTSTRAPPED], asking)
 
     def test_no_bootstrap_imports_a_module_planted_above_the_root(self) -> None:
-        for script, args in _BOOTSTRAPPED:
+        scripts = list(_BOOTSTRAPPED)
+        if (_PROJECT_ROOT / "app" / "rl_app" / "rl_app.py").is_file():
+            scripts.append(("app/rl_app/rl_app.py", ("--help",)))
+        for script, args in scripts:
             with self.subTest(script=script), tempfile.TemporaryDirectory() as td:
                 parent = Path(td)
                 marker = self._plant_decoys(parent)

@@ -330,9 +330,9 @@
     doc.body.append(link);
     link.click();
     link.remove();
-    // Revoked after this turn rather than inside it: a browser may start
-    // reading the blob only once the click has been handled.
-    win.setTimeout(() => win.URL.revokeObjectURL(href), 0);
+    // Revoked after a short grace window rather than immediately: a browser may
+    // start reading the blob only once the download handoff completes.
+    win.setTimeout(() => win.URL.revokeObjectURL(href), 10_000);
   }
 
   const api = Object.freeze({ downloadPicks, find, make, render });

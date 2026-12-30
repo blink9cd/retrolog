@@ -144,6 +144,12 @@ test("Settings focusTarget awaits editor.open('overrides') before focusing the c
     state: { folder: FOLDER, project: PROJECT, inputs: INPUTS },
   });
   const focusOrder = [];
+  const heading = byId(sw.win, "config-editor-heading");
+  const origHeadingFocus = heading.focus.bind(heading);
+  heading.focus = () => {
+    focusOrder.push("editor-heading-focused");
+    origHeadingFocus();
+  };
   const editBtn = byId(sw.win, "config-overrides-edit");
   const origFocus = editBtn.focus.bind(editBtn);
   editBtn.focus = () => {
@@ -160,7 +166,7 @@ test("Settings focusTarget awaits editor.open('overrides') before focusing the c
     }),
   );
   await promise;
-  assert.deepEqual(focusOrder, ["edit-focused"]);
+  assert.deepEqual(focusOrder, ["editor-heading-focused"]);
 });
 
 test("export_tools_ui offers all export review filter kinds", () => {

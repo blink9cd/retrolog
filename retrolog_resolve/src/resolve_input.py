@@ -23,7 +23,12 @@ from types import MappingProxyType
 
 from parse_output import COLUMNS, CSV_NAME, UNDATED, year_order
 from parse_rows import title_key
-from resolve_columns import DATE_CELL, LINE_CELL, YEAR_CELL
+from resolve_columns import (
+    DATE_CELL,
+    LINE_CELL,
+    YEAR_CELL,
+    csv_field_limit,
+)
 from resolve_types import InputRow, Medium, RunMedium
 
 
@@ -102,7 +107,7 @@ def _read_csv(path: Path, csv_file: _CsvFile) -> list[InputRow]:
     """
     name = csv_file.name
     try:
-        with path.open(encoding="utf-8", newline="") as handle:
+        with path.open(encoding="utf-8", newline="") as handle, csv_field_limit():
             # strict: parse writes plain CSV, so a stray or unclosed quote is damage.
             reader = csv.DictReader(handle, strict=True)
             if tuple(reader.fieldnames or ()) != COLUMNS:

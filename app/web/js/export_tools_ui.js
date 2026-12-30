@@ -129,7 +129,7 @@ export function buildExportToolControls(doc, container) {
   probeControl.id = "probe-control-id";
   probeControl.placeholder = "Control ID (default 19)";
   probeControl.setAttribute("aria-label", "Probe control TMDb ID");
-  const probeRun = makeButton(doc, "probe-run", "Run probe...");
+  const probeRun = makeButton(doc, "probe-run", "Run probe…");
   const probeReveal = makeButton(
     doc,
     "probe-reveal",
@@ -159,12 +159,12 @@ export function buildExportToolControls(doc, container) {
   const restoreBackupChoose = makeButton(
     doc,
     "restore-backup-choose",
-    "Choose backup export...",
+    "Choose backup export…",
   );
   const restoreCurrentChoose = makeButton(
     doc,
     "restore-current-choose",
-    "Choose current export...",
+    "Choose current export…",
   );
   const restoreRun = makeButton(doc, "restore-run", "Run restore");
   const restoreReveal = makeButton(
